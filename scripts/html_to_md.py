@@ -654,8 +654,102 @@ def _decode_ddg_href(href):
     return href
 
 
+class _StdlibAnchorCollector(HTMLParser):
+    """Lightweight stdlib HTML anchor extractor used when bs4 is unavailable."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links = []
+        self._in_a = False
+        self._href = ""
+        self._cls = ""
+        self._text = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "a":
+            d = dict(attrs or {})
+            self._in_a = True
+            self._href = d.get("href") or ""
+            self._cls = d.get("class") or ""
+            self._text = []
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "a" and self._in_a:
+            txt = re.sub(r"\s+", " ", "".join(self._text)).strip()
+            self.links.append((self._href, txt, self._cls))
+            self._in_a = False
+            self._href = ""
+            self._cls = ""
+            self._text = []
+
+    def handle_data(self, data):
+        if self._in_a:
+            self._text.append(data)
+
+
+def _parse_google_html_stdlib(html, limit=10):
+    c = _StdlibAnchorCollector()
+    c.feed(html)
+    c.close()
+    results, seen = [], set()
+    for href, title, _ in c.links:
+        url = _decode_google_href(href)
+        if not url or not re.match(r"^https?://", url, re.IGNORECASE):
+            continue
+        host = urlparse(url).netloc.lower()
+        if any(bad in host for bad in ("google.com", "googleusercontent.com", "gstatic.com", "accounts.google")):
+            continue
+        if not title or len(title) < 2 or url in seen:
+            continue
+        seen.add(url)
+        results.append({"title": title, "url": url, "snippet": "", "engine": "google"})
+        if len(results) >= limit:
+            break
+    return results
+
+
+def _parse_bing_html_stdlib(html, limit=10):
+    results, seen = [], set()
+    for block in re.findall(r'<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>(.*?)</li>', html, re.IGNORECASE | re.DOTALL):
+        m = re.search(r'<h2[^>]*>.*?<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.IGNORECASE | re.DOTALL)
+        if not m:
+            continue
+        url = _decode_bing_href(m.group(1))
+        title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(2))).strip()
+        if not url or not title or url in seen:
+            continue
+        seen.add(url)
+        p_m = re.search(r"<p[^>]*>(.*?)</p>", block, re.IGNORECASE | re.DOTALL)
+        snippet = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", p_m.group(1))).strip()[:180] if p_m else ""
+        results.append({"title": title, "url": url, "snippet": snippet, "engine": "bing"})
+        if len(results) >= limit:
+            break
+    return results
+
+
+def _parse_ddg_html_stdlib(html, limit=10):
+    c = _StdlibAnchorCollector()
+    c.feed(html)
+    c.close()
+    results, seen = [], set()
+    for href, title, cls in c.links:
+        if "result__a" not in cls:
+            continue
+        url = _decode_ddg_href(href)
+        if not url or not title or url in seen:
+            continue
+        seen.add(url)
+        results.append({"title": title, "url": url, "snippet": "", "engine": "ddg"})
+        if len(results) >= limit:
+            break
+    return results
+
+
 def _parse_google_html(html, limit=10):
-    from bs4 import BeautifulSoup
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        return _parse_google_html_stdlib(html, limit=limit)
 
     soup = BeautifulSoup(html, "html.parser")
     results = []
@@ -686,7 +780,10 @@ def _parse_google_html(html, limit=10):
 
 
 def _parse_bing_html(html, limit=10):
-    from bs4 import BeautifulSoup
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        return _parse_bing_html_stdlib(html, limit=limit)
 
     soup = BeautifulSoup(html, "html.parser")
     results = []
@@ -709,7 +806,10 @@ def _parse_bing_html(html, limit=10):
 
 
 def _parse_ddg_html(html, limit=10):
-    from bs4 import BeautifulSoup
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        return _parse_ddg_html_stdlib(html, limit=limit)
 
     soup = BeautifulSoup(html, "html.parser")
     results = []
@@ -767,6 +867,7 @@ def search_google(query, limit=10):
 
 
 def search_bing(query, limit=10):
+    last_err = None
     for host in ("https://www.bing.com/search", "https://cn.bing.com/search"):
         try:
             url = host + "?q=" + quote_plus(query) + "&count=" + str(limit)
@@ -774,8 +875,11 @@ def search_bing(query, limit=10):
             rows = _parse_bing_html(html, limit=limit)
             if rows:
                 return rows
-        except Exception:
+        except Exception as exc:
+            last_err = exc
             continue
+    if last_err:
+        raise last_err
     return []
 
 
@@ -822,7 +926,7 @@ def web_search(query, engine="auto", limit=10):
         "wiki": search_wiki,
     }
     order = ["google", "bing"] if engine == "auto" else [engine]
-    last_err = None
+    errors = []
     for name in order:
         fn = engines.get(name)
         if not fn:
@@ -832,9 +936,9 @@ def web_search(query, engine="auto", limit=10):
             if rows:
                 return rows
         except Exception as exc:
-            last_err = exc
-    if last_err and engine != "auto":
-        raise last_err
+            errors.append(f"{name}: {exc}")
+    if errors and len(errors) == len(order):
+        raise RuntimeError("; ".join(errors))
     return []
 
 

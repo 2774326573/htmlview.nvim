@@ -17,6 +17,7 @@ local IMAGE_EXTS = {
 }
 
 M._script = nil
+M._python = nil
 
 function M._plugin_root()
   local here = debug.getinfo(1, "S").source:sub(2)
@@ -35,6 +36,56 @@ end
 local function is_embedded_python(path)
   local lower = tostring(path or ""):lower()
   return lower:find("libreoffice", 1, true) ~= nil
+    or lower:find("openoffice", 1, true) ~= nil
+    or lower:find("msys", 1, true) ~= nil
+end
+
+local function iter_path_pythons()
+  local is_win = vim.fn.has("win32") == 1 or vim.fn.has("win64") == 1
+  local sep = is_win and ";" or ":"
+  local names = is_win and { "python.exe", "python3.exe" } or { "python3", "python" }
+  local seen = {}
+  local found = {}
+
+  local function add(p)
+    if not p or p == "" then
+      return
+    end
+    local norm = vim.fs.normalize(p)
+    local key = is_win and norm:lower() or norm
+    if seen[key] then
+      return
+    end
+    if vim.fn.executable(norm) == 1 then
+      seen[key] = true
+      table.insert(found, norm)
+    end
+  end
+
+  local raw_path = vim.env.PATH or ""
+  for dir in raw_path:gmatch("[^" .. sep .. "]+") do
+    dir = vim.trim(dir):gsub('^"(.*)"$', "%1")
+    if dir ~= "" then
+      for _, name in ipairs(names) do
+        add(dir .. "/" .. name)
+      end
+    end
+  end
+
+  if is_win then
+    local local_app = vim.env.LOCALAPPDATA
+    if local_app and local_app ~= "" then
+      for _, p in ipairs(vim.fn.glob(local_app .. "/Python/*/python.exe", false, true)) do
+        add(p)
+      end
+      for _, p in ipairs(vim.fn.glob(local_app .. "/Programs/Python/Python*/python.exe", false, true)) do
+        add(p)
+      end
+      add(local_app .. "/Microsoft/WindowsApps/python.exe")
+    end
+  end
+
+  return found
 end
 
 function M._python_exe()
@@ -48,13 +99,26 @@ function M._python_exe()
     return vim.fs.normalize(env_py)
   end
 
-  -- Prefer user Python on PATH over embedded toolchains (e.g. LibreOffice)
+  if M._python and vim.fn.executable(M._python) == 1 then
+    return M._python
+  end
+
+  -- Prefer user Python installations over embedded toolchains (e.g. LibreOffice)
   local fallback = nil
-  for _, name in ipairs({ "python", "python3" }) do
+  for _, cand in ipairs(iter_path_pythons()) do
+    if not is_embedded_python(cand) then
+      M._python = cand
+      return cand
+    end
+    fallback = fallback or cand
+  end
+
+  for _, name in ipairs({ "python3", "python" }) do
     local p = vim.fn.exepath(name)
     if p ~= "" then
       local norm = vim.fs.normalize(p)
       if not is_embedded_python(norm) then
+        M._python = norm
         return norm
       end
       fallback = fallback or norm

@@ -119,6 +119,12 @@ class TestHtmlToMd(unittest.TestCase):
         self.assertEqual(b_rows[0]["url"], "https://en.wikipedia.org/wiki/Neovim")
         self.assertEqual(b_rows[0]["engine"], "bing")
 
+        # Stdlib parsers work without bs4
+        g_std = html_to_md._parse_google_html_stdlib(google_html, limit=5)
+        self.assertEqual(g_std[0]["url"], "https://doc.qt.io/qt-6/qstring.html")
+        b_std = html_to_md._parse_bing_html_stdlib(bing_html, limit=5)
+        self.assertEqual(b_std[0]["url"], "https://en.wikipedia.org/wiki/Neovim")
+
 
 if __name__ == "__main__":
     unittest.main()
