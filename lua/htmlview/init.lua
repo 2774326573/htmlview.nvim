@@ -935,10 +935,6 @@ function M.open_image(target)
 
   local resolved = M._resolve_target(target, base)
   if is_url(resolved) then
-    if config.is_offline() then
-      vim.notify("htmlview: 当前为离线模式，无法下载网络图片: " .. resolved, vim.log.levels.WARN)
-      return
-    end
     local script = M._script_path()
     local img_argv = { M._python_exe(), script, "--fetch-image" }
     local cookie_file = cookies.find_for_url(resolved)
@@ -947,8 +943,8 @@ function M.open_image(target)
       table.insert(img_argv, cookie_file)
     end
     table.insert(img_argv, resolved)
-    vim.notify("htmlview: 正在下载图片 " .. resolved .. " ...", vim.log.levels.INFO)
-    vim.system(img_argv, { text = true }, function(res)
+    local env = config.is_offline() and { NVIM_OFFLINE = "1" } or nil
+    vim.system(img_argv, { text = true, env = env }, function(res)
       vim.schedule(function()
         if res.code ~= 0 or not res.stdout or vim.trim(res.stdout) == "" then
           vim.notify("htmlview: 图片下载失败: " .. vim.trim(tostring(res.stderr or res.code)), vim.log.levels.ERROR)

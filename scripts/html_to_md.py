@@ -198,6 +198,15 @@ def fetch_url(url, timeout=20, attempts=2, cookie_file=None):
 
 
 def fetch_image(url, timeout=20, attempts=2, cookie_file=None):
+    cache_dir = os.path.join(tempfile.gettempdir(), "nvim-htmlview-images")
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+    if os.path.isdir(cache_dir):
+        for fname in os.listdir(cache_dir):
+            if fname.startswith(digest + "."):
+                existing = os.path.join(cache_dir, fname)
+                if os.path.isfile(existing) and os.path.getsize(existing) > 0:
+                    return existing
+
     if is_offline():
         raise RuntimeError("offline mode enabled (NVIM_OFFLINE=1); refusing to fetch image " + url)
     headers = {
@@ -214,9 +223,7 @@ def fetch_image(url, timeout=20, attempts=2, cookie_file=None):
         guessed = mimetypes.guess_extension(content_type) or ""
         ext = ".jpg" if guessed == ".jpe" else (guessed or ".png")
 
-    cache_dir = os.path.join(tempfile.gettempdir(), "nvim-htmlview-images")
     os.makedirs(cache_dir, exist_ok=True)
-    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
     dest = os.path.join(cache_dir, digest + ext)
     tmp = "%s.tmp.%d" % (dest, os.getpid())
     try:
