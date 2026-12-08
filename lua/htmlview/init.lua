@@ -305,14 +305,26 @@ local function current_entry(buf)
   return state.history[state.index]
 end
 
+local function is_windows()
+  return vim.fn.has("win32") == 1 or vim.fn.has("win64") == 1
+end
+
 local function open_external(target)
+  local open_target = tostring(target or "")
+  if is_windows() and not is_url(open_target) then
+    open_target = open_target:gsub("/", "\\")
+  end
   if vim.ui and vim.ui.open then
-    local ok, err = pcall(vim.ui.open, target)
-    if ok then
-      return true
+    local ok, sys_or_err, open_err = pcall(vim.ui.open, open_target)
+    if not ok then
+      vim.notify("htmlview: 无法打开外部程序: " .. tostring(sys_or_err), vim.log.levels.ERROR)
+      return false
     end
-    vim.notify("htmlview: 无法打开外部程序: " .. tostring(err), vim.log.levels.ERROR)
-    return false
+    if open_err then
+      vim.notify("htmlview: 无法打开外部程序: " .. tostring(open_err), vim.log.levels.ERROR)
+      return false
+    end
+    return true
   end
   vim.notify("htmlview: 当前 Neovim 不支持 vim.ui.open", vim.log.levels.WARN)
   return false
@@ -861,6 +873,23 @@ function M.open_bookmarks(opts)
   load_entry(entry, reuse_buf, state)
 end
 
+local function collect_buffer_images(buf)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local images = {}
+  local seen = {}
+  for row, line in ipairs(lines) do
+    for _, m in ipairs(M._extract_all_links(line)) do
+      if m.is_image and not seen[m.target] then
+        seen[m.target] = true
+        table.insert(images, { row = row, target = m.target })
+      end
+    end
+  end
+  return images
+end
+
+M._collect_buffer_images = collect_buffer_images
+
 ---Open a local or remote image with the system image viewer.
 ---@param target? string
 function M.open_image(target)
@@ -873,15 +902,34 @@ function M.open_image(target)
     local line = vim.api.nvim_get_current_line()
     local col = vim.api.nvim_win_get_cursor(0)[2] + 1
     local found = M._extract_link_at(line, col)
-    if found then
+    if found and found.is_image then
       target = found.target
     else
-      vim.ui.input({ prompt = "图片路径或 URL: " }, function(input)
-        if input and vim.trim(input) ~= "" then
-          M.open_image(input)
-        end
-      end)
-      return
+      local images = collect_buffer_images(buf)
+      if #images == 1 then
+        target = images[1].target
+      elseif #images > 1 then
+        vim.ui.select(images, {
+          prompt = string.format("选择当前页图片（共 %d 张）:", #images),
+          format_item = function(item)
+            return string.format("L%-4d %s", item.row, item.target)
+          end,
+        }, function(choice)
+          if choice and choice.target then
+            M.open_image(choice.target)
+          end
+        end)
+        return
+      elseif found then
+        target = found.target
+      else
+        vim.ui.input({ prompt = "图片路径或 URL: " }, function(input)
+          if input and vim.trim(input) ~= "" then
+            M.open_image(input)
+          end
+        end)
+        return
+      end
     end
   end
 

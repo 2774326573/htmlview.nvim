@@ -54,6 +54,17 @@ assert(
   "relative root URL resolution failed"
 )
 
+-- Buffer-wide image discovery & Windows backslash normalization for open_external
+local img_buf = vim.api.nvim_create_buf(false, true)
+vim.api.nvim_buf_set_lines(img_buf, 0, -1, false, {
+  "# Title",
+  "No image on this line",
+  "Here is ![Logo](https://example.com/logo.png)",
+})
+local imgs = hv._collect_buffer_images(img_buf)
+assert(#imgs == 1 and imgs[1].target == "https://example.com/logo.png", "buffer image discovery failed")
+vim.api.nvim_buf_delete(img_buf, { force = true })
+
 -- Local two-page navigation + history back/forward + bookmarks + winbar + jump_link
 local dir = vim.fn.tempname()
 vim.fn.mkdir(dir, "p")
