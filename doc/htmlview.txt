@@ -42,6 +42,22 @@ for local HTML files, remote web pages, and web search results.
     Open a local or remote image with the system image viewer (`vim.ui.open`).
     When called without arguments, extracts the image/link under the cursor.
 
+                                                              *:HtmlCookieSet*
+:HtmlCookieSet [domain]
+    Save per-domain local session cookies (paste a browser `Cookie:` header or
+    provide a Netscape `cookies.txt` file path). Stored under
+    `stdpath("data")/htmlview/cookies/<domain>.txt` and sent automatically on
+    future requests to that domain.
+
+                                                             *:HtmlCookieList*
+:HtmlCookieList
+    List domains with saved local session cookies.
+
+                                                            *:HtmlCookieClear*
+:HtmlCookieClear [domain]
+    Remove saved local session cookies for `[domain]`, or all domains if
+    omitted.
+
 ==============================================================================
 3. Vimium Preview Keymaps                                   *htmlview-keymaps*
 

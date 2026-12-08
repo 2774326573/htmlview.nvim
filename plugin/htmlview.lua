@@ -26,3 +26,23 @@ end, {
   nargs = "*",
   desc = "Search the web (Google -> Bing fallback) and preview results as Markdown",
 })
+
+vim.api.nvim_create_user_command("HtmlCookieSet", function(cmd_opts)
+  require("htmlview").cookie_set(cmd_opts.args)
+end, {
+  nargs = "?",
+  desc = "Save local session cookies for a domain (Cookie header or cookies.txt path)",
+})
+
+vim.api.nvim_create_user_command("HtmlCookieList", function()
+  require("htmlview").cookie_list()
+end, {
+  desc = "List domains with saved local session cookies",
+})
+
+vim.api.nvim_create_user_command("HtmlCookieClear", function(cmd_opts)
+  require("htmlview").cookie_clear(cmd_opts.args)
+end, {
+  nargs = "?",
+  desc = "Clear saved local session cookies for a domain (or all if omitted)",
+})

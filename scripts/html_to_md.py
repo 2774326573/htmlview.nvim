@@ -58,7 +58,25 @@ def is_offline():
     return val in ("1", "true", "yes")
 
 
-def _fetch_bytes_curl(url, headers, timeout=20):
+def _read_netscape_cookie_header(cookie_file):
+    if not cookie_file or not os.path.isfile(cookie_file):
+        return ""
+    pairs = []
+    try:
+        with open(cookie_file, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                s = line.strip()
+                if not s or s.startswith("#"):
+                    continue
+                parts = s.split("\t")
+                if len(parts) >= 7 and parts[5]:
+                    pairs.append(f"{parts[5]}={parts[6]}")
+    except OSError:
+        return ""
+    return "; ".join(pairs)
+
+
+def _fetch_bytes_curl(url, headers, timeout=20, cookie_file=None):
     curl = shutil.which("curl")
     if not curl:
         raise RuntimeError("curl not found")
@@ -73,6 +91,8 @@ def _fetch_bytes_curl(url, headers, timeout=20):
             "-o", tmp_path,
             "-w", "%{url_effective}\t%{content_type}",
         ]
+        if cookie_file and os.path.isfile(cookie_file):
+            cmd.extend(["-b", cookie_file, "-c", cookie_file])
         for k, v in headers.items():
             if k.lower() == "accept-encoding":
                 continue
@@ -138,12 +158,17 @@ def _extract_charset(content_type):
     return m.group(1).strip("\"'") if m else "utf-8"
 
 
-def _fetch_bytes(url, headers, timeout=20, attempts=2):
+def _fetch_bytes(url, headers, timeout=20, attempts=2, cookie_file=None):
+    req_headers = dict(headers)
+    if cookie_file:
+        cookie_hdr = _read_netscape_cookie_header(cookie_file)
+        if cookie_hdr and "Cookie" not in req_headers:
+            req_headers["Cookie"] = cookie_hdr
     errors = []
     for name, fn in (
-        ("curl", lambda: _fetch_bytes_curl(url, headers, timeout=timeout)),
-        ("urllib3", lambda: _fetch_bytes_urllib3(url, headers, timeout=timeout)),
-        ("urllib", lambda: _fetch_bytes_urllib(url, headers, timeout=timeout, attempts=attempts)),
+        ("curl", lambda: _fetch_bytes_curl(url, headers, timeout=timeout, cookie_file=cookie_file)),
+        ("urllib3", lambda: _fetch_bytes_urllib3(url, req_headers, timeout=timeout)),
+        ("urllib", lambda: _fetch_bytes_urllib(url, req_headers, timeout=timeout, attempts=attempts)),
     ):
         try:
             data, final_url, content_type = fn()
@@ -157,7 +182,7 @@ def _fetch_bytes(url, headers, timeout=20, attempts=2):
     raise RuntimeError("failed to fetch %s: %s" % (url, "; ".join(errors)))
 
 
-def fetch_url(url, timeout=20, attempts=2):
+def fetch_url(url, timeout=20, attempts=2, cookie_file=None):
     if is_offline():
         raise RuntimeError("offline mode enabled (NVIM_OFFLINE=1); refusing to fetch " + url)
     headers = {
@@ -165,19 +190,23 @@ def fetch_url(url, timeout=20, attempts=2):
         "Accept-Encoding": "gzip",
         "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
     }
-    data, final_url, content_type = _fetch_bytes(url, headers, timeout=timeout, attempts=attempts)
+    data, final_url, content_type = _fetch_bytes(
+        url, headers, timeout=timeout, attempts=attempts, cookie_file=cookie_file
+    )
     charset = _extract_charset(content_type)
     return data.decode(charset, errors="replace"), final_url
 
 
-def fetch_image(url, timeout=20, attempts=2):
+def fetch_image(url, timeout=20, attempts=2, cookie_file=None):
     if is_offline():
         raise RuntimeError("offline mode enabled (NVIM_OFFLINE=1); refusing to fetch image " + url)
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
         "Accept": "image/*,*/*;q=0.8",
     }
-    data, _, raw_ct = _fetch_bytes(url, headers, timeout=timeout, attempts=attempts)
+    data, _, raw_ct = _fetch_bytes(
+        url, headers, timeout=timeout, attempts=attempts, cookie_file=cookie_file
+    )
     content_type = (raw_ct or "").split(";")[0].strip().lower()
 
     ext = os.path.splitext(urlparse(url).path)[1].lower()
@@ -1023,6 +1052,7 @@ def main(argv=None):
         help="Extraction backend (default: auto = trafilatura -> bs4 -> stdlib)",
     )
     parser.add_argument("--fetch-image", action="store_true", help="Download image URL to cache and print path")
+    parser.add_argument("--cookie-file", default="", help="Optional Netscape cookie file for authenticated fetch")
     parser.add_argument("--search", action="store_true", help="Search the web and print JSON results")
     parser.add_argument(
         "--engine",
@@ -1044,12 +1074,12 @@ def main(argv=None):
             if not re.match(r"^https?://", source, re.IGNORECASE):
                 print("INVALID IMAGE URL: %s" % source, file=sys.stderr)
                 return 2
-            sys.stdout.write(fetch_image(source) + "\n")
+            sys.stdout.write(fetch_image(source, cookie_file=args.cookie_file or None) + "\n")
             return 0
         if source == "-":
             html = sys.stdin.read()
         elif re.match(r"^https?://", source, re.IGNORECASE):
-            html, final_url = fetch_url(source)
+            html, final_url = fetch_url(source, cookie_file=args.cookie_file or None)
             if not base_url:
                 base_url = final_url
         else:

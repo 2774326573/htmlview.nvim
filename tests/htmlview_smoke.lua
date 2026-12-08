@@ -2,6 +2,7 @@ vim.cmd("runtime plugin/htmlview.lua")
 local hv = require("htmlview")
 local hints = require("htmlview.hints")
 local bookmarks = require("htmlview.bookmarks")
+local cookies = require("htmlview.cookies")
 
 hv.setup({ keymaps = false })
 
@@ -10,6 +11,18 @@ local cmds = vim.api.nvim_get_commands({})
 assert(cmds.HtmlToMd, ":HtmlToMd not registered")
 assert(cmds.ImgView, ":ImgView not registered")
 assert(cmds.WebSearch, ":WebSearch not registered")
+assert(cmds.HtmlCookieSet, ":HtmlCookieSet not registered")
+assert(cmds.HtmlCookieList, ":HtmlCookieList not registered")
+assert(cmds.HtmlCookieClear, ":HtmlCookieClear not registered")
+
+-- Per-domain local cookie store (header parsing, subdomain lookup, clear)
+local test_domain = "htmlview-smoke-test.example"
+local ok_c, cpath = cookies.set(test_domain, "Cookie: sid=xyz789; theme=dark")
+assert(ok_c and vim.fn.filereadable(cpath) == 1, "cookie set failed: " .. tostring(cpath))
+assert(cookies.find_for_url("https://sub." .. test_domain .. "/page") == cpath, "subdomain cookie lookup failed")
+assert(vim.tbl_contains(cookies.list(), test_domain), "cookie list missing test domain")
+assert(cookies.clear(test_domain) == 1, "cookie clear failed")
+assert(cookies.find_for_url("https://" .. test_domain .. "/") == nil, "cookie not removed")
 
 -- Script path resolves relative to plugin root
 assert(vim.fn.filereadable(hv._script_path()) == 1, "script missing: " .. hv._script_path())

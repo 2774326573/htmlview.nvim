@@ -125,6 +125,18 @@ class TestHtmlToMd(unittest.TestCase):
         b_std = html_to_md._parse_bing_html_stdlib(bing_html, limit=5)
         self.assertEqual(b_std[0]["url"], "https://en.wikipedia.org/wiki/Neovim")
 
+    def test_netscape_cookie_header_parser(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
+            f.write("# Netscape HTTP Cookie File\n")
+            f.write(".example.com\tTRUE\t/\tTRUE\t0\tsession\tabc123\n")
+            f.write(".example.com\tTRUE\t/\tTRUE\t0\tlang\tzh\n")
+            cpath = f.name
+        try:
+            hdr = html_to_md._read_netscape_cookie_header(cpath)
+            self.assertEqual(hdr, "session=abc123; lang=zh")
+        finally:
+            os.remove(cpath)
+
 
 if __name__ == "__main__":
     unittest.main()

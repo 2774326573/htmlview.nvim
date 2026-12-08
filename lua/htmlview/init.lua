@@ -3,6 +3,7 @@
 -- persistent bookmarks (b/m), and image viewing (gi/:ImgView).
 local bookmarks = require("htmlview.bookmarks")
 local config = require("htmlview.config")
+local cookies = require("htmlview.cookies")
 local hints = require("htmlview.hints")
 
 local M = {}
@@ -581,6 +582,18 @@ local function format_search_results_md(query, used_engine, items)
   return table.concat(out, "\n") .. "\n"
 end
 
+local function looks_like_login_wall(text)
+  local trimmed = vim.trim(tostring(text or ""))
+  if #trimmed == 0 or #trimmed > 1500 then
+    return false
+  end
+  local lower = trimmed:lower()
+  return lower:find("sign in", 1, true) ~= nil
+    or lower:find("log in", 1, true) ~= nil
+    or lower:find("login", 1, true) ~= nil
+    or trimmed:find("登录", 1, true) ~= nil
+end
+
 local function load_entry(entry, reuse_buf, state, opts)
   opts = opts or {}
   if entry.kind == "bookmarks" then
@@ -653,6 +666,11 @@ local function load_entry(entry, reuse_buf, state, opts)
       vim.notify("htmlview: 当前为离线模式，无法抓取网页: " .. entry.target, vim.log.levels.WARN)
       return
     end
+    local cookie_file = cookies.find_for_url(entry.target)
+    if cookie_file then
+      table.insert(argv, "--cookie-file")
+      table.insert(argv, cookie_file)
+    end
     table.insert(argv, entry.target)
     vim.notify("htmlview: 正在抓取并转换 " .. entry.target .. " ...", vim.log.levels.INFO)
   else
@@ -675,6 +693,13 @@ local function load_entry(entry, reuse_buf, state, opts)
         return
       end
       render_markdown_buffer(entry, res.stdout, reuse_buf, state)
+      if is_url(entry.target) and looks_like_login_wall(res.stdout) then
+        local host = extract_host(entry.target)
+        vim.notify(
+          "htmlview: 疑似需要登录；可按 gx 在浏览器登录，然后用 :HtmlCookieSet " .. host .. " 保存会话 Cookie",
+          vim.log.levels.INFO
+        )
+      end
     end)
   end)
 end
@@ -867,8 +892,15 @@ function M.open_image(target)
       return
     end
     local script = M._script_path()
+    local img_argv = { M._python_exe(), script, "--fetch-image" }
+    local cookie_file = cookies.find_for_url(resolved)
+    if cookie_file then
+      table.insert(img_argv, "--cookie-file")
+      table.insert(img_argv, cookie_file)
+    end
+    table.insert(img_argv, resolved)
     vim.notify("htmlview: 正在下载图片 " .. resolved .. " ...", vim.log.levels.INFO)
-    vim.system({ M._python_exe(), script, "--fetch-image", resolved }, { text = true }, function(res)
+    vim.system(img_argv, { text = true }, function(res)
       vim.schedule(function()
         if res.code ~= 0 or not res.stdout or vim.trim(res.stdout) == "" then
           vim.notify("htmlview: 图片下载失败: " .. vim.trim(tostring(res.stderr or res.code)), vim.log.levels.ERROR)
@@ -961,6 +993,60 @@ function M.omnibox(opts)
       M.open(parsed.value, { reuse_buf = reuse_buf, push_history = true })
     end
   end)
+end
+
+function M.cookie_set(domain_arg)
+  local buf = vim.api.nvim_get_current_buf()
+  local entry = current_entry(buf)
+  local default_domain = cookies.normalize_domain(domain_arg or (entry and entry.target) or "")
+
+  local function ask_value(domain)
+    vim.ui.input({
+      prompt = string.format("粘贴 %s 的 Cookie 头或 cookies.txt 路径: ", domain),
+    }, function(raw)
+      if not raw or vim.trim(raw) == "" then
+        return
+      end
+      local ok, info = cookies.set(domain, raw)
+      if ok then
+        vim.notify("htmlview: 已保存 " .. domain .. " 的本地 Cookie -> " .. info, vim.log.levels.INFO)
+      else
+        vim.notify("htmlview: 保存 Cookie 失败: " .. tostring(info), vim.log.levels.ERROR)
+      end
+    end)
+  end
+
+  if default_domain ~= "" then
+    ask_value(default_domain)
+  else
+    vim.ui.input({ prompt = "目标域名（例如 github.com）: " }, function(d)
+      local norm = cookies.normalize_domain(d or "")
+      if norm ~= "" then
+        ask_value(norm)
+      end
+    end)
+  end
+end
+
+function M.cookie_list()
+  local domains = cookies.list()
+  if #domains == 0 then
+    vim.notify("htmlview: 当前没有保存任何站点的本地 Cookie", vim.log.levels.INFO)
+    return
+  end
+  vim.notify("htmlview: 已保存 Cookie 的域名: " .. table.concat(domains, ", "), vim.log.levels.INFO)
+end
+
+function M.cookie_clear(domain_arg)
+  local n = cookies.clear(domain_arg)
+  if domain_arg and vim.trim(domain_arg) ~= "" then
+    vim.notify(
+      n > 0 and ("htmlview: 已清除 " .. domain_arg .. " 的 Cookie") or ("htmlview: 未找到 " .. domain_arg .. " 的 Cookie"),
+      vim.log.levels.INFO
+    )
+  else
+    vim.notify(string.format("htmlview: 已清除全部本地 Cookie（共 %d 个域名）", n), vim.log.levels.INFO)
+  end
 end
 
 ---@param opts? { raw?: boolean }
