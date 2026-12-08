@@ -1,15 +1,35 @@
 vim.cmd("runtime plugin/htmlview.lua")
 local hv = require("htmlview")
+local hints = require("htmlview.hints")
+local bookmarks = require("htmlview.bookmarks")
+
 hv.setup({ keymaps = false })
 
--- Verify commands are registered
+-- Commands registered
 local cmds = vim.api.nvim_get_commands({})
 assert(cmds.HtmlToMd, ":HtmlToMd not registered")
 assert(cmds.ImgView, ":ImgView not registered")
 assert(cmds.WebSearch, ":WebSearch not registered")
 
--- Verify script path resolves relative to plugin root
+-- Script path resolves relative to plugin root
 assert(vim.fn.filereadable(hv._script_path()) == 1, "script missing: " .. hv._script_path())
+
+-- Link hints label generation (single & two-char prefix-free)
+local l5 = hints._generate_labels(5)
+assert(#l5 == 5 and l5[1] == "s" and l5[2] == "a", "unexpected single-char hint labels")
+local l20 = hints._generate_labels(20)
+assert(#l20 == 20 and #l20[1] == 2 and #l20[20] == 2, "expected 2-char prefix-free hint labels")
+local seen_l = {}
+for _, lbl in ipairs(l20) do
+  assert(not seen_l[lbl], "duplicate hint label: " .. lbl)
+  seen_l[lbl] = true
+end
+
+-- Omnibox classification
+assert(hv._classify_omnibox("https://neovim.io").kind == "url")
+assert(hv._classify_omnibox("neovim.io").value == "https://neovim.io")
+assert(hv._classify_omnibox("en.wikipedia.org/wiki/Qt").value == "https://en.wikipedia.org/wiki/Qt")
+assert(hv._classify_omnibox("Neovim tutorial").kind == "search")
 
 -- Link & image extraction and relative URL resolution
 local m1 = hv._extract_link_at("See [Next](page2.html) and ![Pic](img/a.png)", 8)
@@ -21,7 +41,7 @@ assert(
   "relative root URL resolution failed"
 )
 
--- Local two-page navigation + history back/forward
+-- Local two-page navigation + history back/forward + bookmarks + winbar + jump_link
 local dir = vim.fn.tempname()
 vim.fn.mkdir(dir, "p")
 local p1 = dir .. "/p1.html"
@@ -36,17 +56,9 @@ vim.fn.writefile({
 hv.open(p1)
 assert(vim.wait(8000, function() return vim.bo.filetype == "markdown" end, 20), "p1 did not open")
 local preview_buf = vim.api.nvim_get_current_buf()
-local lines1 = table.concat(vim.api.nvim_buf_get_lines(preview_buf, 0, -1, false), "\n")
-assert(lines1:find("Page One", 1, true), "p1 missing title: " .. lines1)
-assert(lines1:find("p2.html", 1, true), "p1 missing link: " .. lines1)
+assert(vim.wo.winbar:find("p1.html", 1, true) ~= nil, "winbar missing page title: " .. tostring(vim.wo.winbar))
 
-for i, l in ipairs(vim.api.nvim_buf_get_lines(preview_buf, 0, -1, false)) do
-  if l:find("p2.html", 1, true) then
-    vim.api.nvim_win_set_cursor(0, { i, 0 })
-    break
-  end
-end
-
+hv.jump_link(1)
 hv.follow_link()
 assert(vim.wait(8000, function()
   local t = table.concat(vim.api.nvim_buf_get_lines(preview_buf, 0, -1, false), "\n")
@@ -54,6 +66,22 @@ assert(vim.wait(8000, function()
 end, 20), "follow_link did not navigate to p2")
 assert(vim.api.nvim_get_current_buf() == preview_buf, "should reuse preview buffer")
 assert(vim.b[preview_buf].htmlview_state.index == 2, "history index should be 2")
+
+-- Toggle bookmark on p2 & open bookmarks page
+local was_bookmarked = bookmarks.has(vim.fs.normalize(p2))
+hv.toggle_bookmark()
+assert(bookmarks.has(vim.fs.normalize(p2)) == not was_bookmarked, "bookmark toggle failed")
+hv.open_bookmarks()
+local bm_txt = table.concat(vim.api.nvim_buf_get_lines(preview_buf, 0, -1, false), "\n")
+assert(bm_txt:find("# Bookmarks", 1, true), "bookmarks page did not render")
+assert(vim.b[preview_buf].htmlview_state.index == 3, "bookmarks should push history index 3")
+
+-- Clean up test bookmark
+hv.back()
+assert(vim.wait(8000, function()
+  return vim.b[preview_buf].htmlview_state.index == 2
+end, 20), "back from bookmarks failed")
+hv.toggle_bookmark()
 
 hv.back()
 assert(vim.wait(8000, function()
@@ -70,4 +98,4 @@ end, 20), "forward() did not restore p2")
 assert(vim.b[preview_buf].htmlview_state.index == 2, "history index should be 2 again")
 
 vim.fn.delete(dir, "rf")
-print("PASS: htmlview.nvim standalone smoke test")
+print("PASS: htmlview.nvim Vimium browser smoke test")

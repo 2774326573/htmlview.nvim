@@ -1,6 +1,9 @@
--- htmlview.nvim: Read HTML files and web pages as clean Markdown in Neovim,
--- with in-buffer link navigation, history stack, web search, and image viewing.
+-- htmlview.nvim: Vimium-style Markdown web browser & HTML reader for Neovim,
+-- with link hints (f/F), omnibox (o/O), history (H/L), search results page,
+-- persistent bookmarks (b/m), and image viewing (gi/:ImgView).
+local bookmarks = require("htmlview.bookmarks")
 local config = require("htmlview.config")
+local hints = require("htmlview.hints")
 
 local M = {}
 
@@ -103,7 +106,6 @@ function M._python_exe()
     return M._python
   end
 
-  -- Prefer user Python installations over embedded toolchains (e.g. LibreOffice)
   local fallback = nil
   for _, cand in ipairs(iter_path_pythons()) do
     if not is_embedded_python(cand) then
@@ -138,12 +140,42 @@ local function is_image_target(target)
   return ext ~= nil and IMAGE_EXTS[ext:lower()] == true
 end
 
+local function extract_host(url)
+  return tostring(url or ""):match("^https?://([^/]+)") or ""
+end
+
 local function sanitize_title(label)
   local s = tostring(label or "preview"):gsub("[\r\n]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
   if #s > 80 then
     s = s:sub(1, 77) .. "..."
   end
   return s ~= "" and s or "preview"
+end
+
+local function escape_winbar(s)
+  return tostring(s or ""):gsub("%%", "%%%%")
+end
+
+---Classify omnibox input into url, file, or web search.
+---@param input string
+---@return { kind: "url"|"file"|"search", value: string }
+function M._classify_omnibox(input)
+  local s = vim.trim(tostring(input or ""))
+  if is_url(s) then
+    return { kind = "url", value = s }
+  end
+  if s:sub(1, 2) == "//" then
+    return { kind = "url", value = "https:" .. s }
+  end
+  local expanded = vim.fs.normalize(vim.fn.expand(s))
+  if expanded ~= "" and vim.fn.filereadable(expanded) == 1 then
+    return { kind = "file", value = expanded }
+  end
+  -- Bare domain like "neovim.io" or "en.wikipedia.org/wiki/Qt"
+  if not s:find("%s") and s:match("^[%w%-]+%.[%a][%w%-]+") then
+    return { kind = "url", value = "https://" .. s }
+  end
+  return { kind = "search", value = s }
 end
 
 ---Resolve a relative link target against a base URL or local file path.
@@ -180,15 +212,13 @@ function M._resolve_target(target, base)
   return vim.fs.normalize(base_dir .. "/" .. target)
 end
 
----Extract Markdown image, Markdown link, or bare URL at/on a line.
+---Extract all Markdown images, Markdown links, and bare URLs on a line.
 ---@param line string
----@param col? integer 1-based cursor column
----@return { target: string, is_image: boolean }|nil
-function M._extract_link_at(line, col)
+---@return { s: integer, e: integer, target: string, is_image: boolean }[]
+function M._extract_all_links(line)
   if type(line) ~= "string" or line == "" then
-    return nil
+    return {}
   end
-  col = col or 1
   local matches = {}
 
   local pos = 1
@@ -231,9 +261,22 @@ function M._extract_link_at(line, col)
     pos = e + 1
   end
 
+  table.sort(matches, function(a, b)
+    return a.s < b.s
+  end)
+  return matches
+end
+
+---Extract Markdown image, Markdown link, or bare URL at/on a line.
+---@param line string
+---@param col? integer 1-based cursor column
+---@return { target: string, is_image: boolean }|nil
+function M._extract_link_at(line, col)
+  local matches = M._extract_all_links(line)
   if #matches == 0 then
     return nil
   end
+  col = col or 1
   for _, m in ipairs(matches) do
     if col >= m.s and col <= m.e then
       return { target = m.target, is_image = m.is_image }
@@ -274,17 +317,90 @@ local function open_external(target)
   return false
 end
 
+local function update_winbar(win, entry, state)
+  if not (win and vim.api.nvim_win_is_valid(win)) then
+    return
+  end
+  local can_back = state and state.index > 1
+  local can_fwd = state and state.index < #state.history
+  local nav = (can_back and "←" or "·") .. " " .. (can_fwd and "→" or "·")
+  local star = (entry.target and entry.target ~= "" and bookmarks.has(entry.target)) and " ★" or ""
+  local loc = entry.target ~= "" and entry.target or entry.title
+  if #loc > 72 then
+    loc = loc:sub(1, 69) .. "..."
+  end
+  local pos_str = state and string.format("(%d/%d)", state.index, #state.history) or ""
+  local mode_str = entry.raw and " [raw]" or ""
+  local bar = string.format(
+    " [%s]%s  %s  %s%s  | f:links H/L:hist o:open b/m:bm yy:copy q:close",
+    nav,
+    star,
+    escape_winbar(loc),
+    pos_str,
+    mode_str
+  )
+  pcall(function()
+    vim.wo[win].winbar = bar
+  end)
+end
+
+---Jump cursor to the next or previous link in the preview buffer.
+---@param dir 1|-1
+function M.jump_link(dir)
+  local win = vim.api.nvim_get_current_win()
+  local buf = vim.api.nvim_win_get_buf(win)
+  local cur = vim.api.nvim_win_get_cursor(win)
+  local cur_row, cur_col = cur[1], cur[2] + 1
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local all = {}
+  for row, line in ipairs(lines) do
+    for _, m in ipairs(M._extract_all_links(line)) do
+      table.insert(all, { row = row, col = m.s })
+    end
+  end
+  if #all == 0 then
+    vim.notify("htmlview: 当前页面没有链接", vim.log.levels.INFO)
+    return
+  end
+  if dir > 0 then
+    for _, item in ipairs(all) do
+      if item.row > cur_row or (item.row == cur_row and item.col > cur_col) then
+        vim.api.nvim_win_set_cursor(win, { item.row, math.max(0, item.col - 1) })
+        return
+      end
+    end
+    vim.api.nvim_win_set_cursor(win, { all[1].row, math.max(0, all[1].col - 1) })
+  else
+    for i = #all, 1, -1 do
+      local item = all[i]
+      if item.row < cur_row or (item.row == cur_row and item.col < cur_col) then
+        vim.api.nvim_win_set_cursor(win, { item.row, math.max(0, item.col - 1) })
+        return
+      end
+    end
+    vim.api.nvim_win_set_cursor(win, { all[#all].row, math.max(0, all[#all].col - 1) })
+  end
+end
+
 local function set_preview_keymaps(buf)
   local opts = { buffer = buf, silent = true }
 
-  vim.keymap.set("n", "q", "<cmd>close<cr>", vim.tbl_extend("force", opts, { desc = "关闭 Markdown 预览" }))
-  vim.keymap.set("n", "gw", function()
-    vim.wo.wrap = not vim.wo.wrap
-  end, vim.tbl_extend("force", opts, { desc = "切换自动换行" }))
+  -- Vimium-style navigation
+  vim.keymap.set("n", "f", function()
+    M.hints({ new_split = false })
+  end, vim.tbl_extend("force", opts, { desc = "Link Hints（当前页打开）" }))
 
-  vim.keymap.set("n", "<CR>", function()
-    M.follow_link()
-  end, vim.tbl_extend("force", opts, { desc = "打开光标下链接或图片" }))
+  vim.keymap.set("n", "F", function()
+    M.hints({ new_split = true })
+  end, vim.tbl_extend("force", opts, { desc = "Link Hints（新分屏打开）" }))
+
+  vim.keymap.set("n", "H", function()
+    M.back()
+  end, vim.tbl_extend("force", opts, { desc = "后退上一页 (Vimium)" }))
+
+  vim.keymap.set("n", "L", function()
+    M.forward()
+  end, vim.tbl_extend("force", opts, { desc = "前进下一页 (Vimium)" }))
 
   vim.keymap.set("n", "<BS>", function()
     M.back()
@@ -294,6 +410,29 @@ local function set_preview_keymaps(buf)
     M.forward()
   end, vim.tbl_extend("force", opts, { desc = "前进下一页" }))
 
+  vim.keymap.set("n", "o", function()
+    M.omnibox({ new_split = false })
+  end, vim.tbl_extend("force", opts, { desc = "地址栏/搜索（当前页打开）" }))
+
+  vim.keymap.set("n", "O", function()
+    M.omnibox({ new_split = true })
+  end, vim.tbl_extend("force", opts, { desc = "地址栏/搜索（新分屏打开）" }))
+
+  vim.keymap.set("n", "d", "<C-d>", vim.tbl_extend("force", opts, { desc = "向下翻半页 (Vimium)" }))
+  vim.keymap.set("n", "u", "<C-u>", vim.tbl_extend("force", opts, { desc = "向上翻半页 (Vimium)" }))
+
+  vim.keymap.set("n", "yy", function()
+    M.yank_url()
+  end, vim.tbl_extend("force", opts, { desc = "复制当前页 URL (Vimium)" }))
+
+  vim.keymap.set("n", "b", function()
+    M.open_bookmarks()
+  end, vim.tbl_extend("force", opts, { desc = "打开书签页 (Vimium)" }))
+
+  vim.keymap.set("n", "m", function()
+    M.toggle_bookmark()
+  end, vim.tbl_extend("force", opts, { desc = "收藏 / 取消收藏当前页" }))
+
   vim.keymap.set("n", "r", function()
     M.reload()
   end, vim.tbl_extend("force", opts, { desc = "刷新当前页" }))
@@ -301,6 +440,18 @@ local function set_preview_keymaps(buf)
   vim.keymap.set("n", "R", function()
     M.toggle_raw()
   end, vim.tbl_extend("force", opts, { desc = "切换正文去噪 / 完整 body 模式" }))
+
+  vim.keymap.set("n", "<CR>", function()
+    M.follow_link()
+  end, vim.tbl_extend("force", opts, { desc = "打开光标下链接或图片" }))
+
+  vim.keymap.set("n", "<Tab>", function()
+    M.jump_link(1)
+  end, vim.tbl_extend("force", opts, { desc = "跳到下一个链接" }))
+
+  vim.keymap.set("n", "<S-Tab>", function()
+    M.jump_link(-1)
+  end, vim.tbl_extend("force", opts, { desc = "跳到上一个链接" }))
 
   vim.keymap.set("n", "gi", function()
     M.open_image()
@@ -323,6 +474,13 @@ local function set_preview_keymaps(buf)
     end
     open_external(target)
   end, vim.tbl_extend("force", opts, { desc = "用外部浏览器打开当前页或链接" }))
+
+  vim.keymap.set("n", "gw", function()
+    vim.wo.wrap = not vim.wo.wrap
+  end, vim.tbl_extend("force", opts, { desc = "切换自动换行" }))
+
+  vim.keymap.set("n", "x", "<cmd>close<cr>", vim.tbl_extend("force", opts, { desc = "关闭浏览页 (Vimium)" }))
+  vim.keymap.set("n", "q", "<cmd>close<cr>", vim.tbl_extend("force", opts, { desc = "关闭浏览页" }))
 end
 
 local function render_markdown_buffer(entry, stdout, reuse_buf, state)
@@ -375,9 +533,100 @@ local function render_markdown_buffer(entry, stdout, reuse_buf, state)
   else
     pcall(vim.api.nvim_win_set_cursor, win, { 1, 0 })
   end
+
+  update_winbar(win, entry, state)
 end
 
-local function load_entry(entry, reuse_buf, state)
+local function push_state(reuse_buf, entry, push_history)
+  if reuse_buf and vim.api.nvim_buf_is_valid(reuse_buf) then
+    local existing = current_state(reuse_buf)
+    if existing and push_history ~= false then
+      local hist = {}
+      for i = 1, existing.index do
+        hist[i] = existing.history[i]
+      end
+      table.insert(hist, entry)
+      return { history = hist, index = #hist }
+    elseif existing then
+      return existing
+    end
+  end
+  return { history = { entry }, index = 1 }
+end
+
+local function format_search_results_md(query, used_engine, items)
+  local out = {
+    "# Search: " .. query,
+    "",
+    string.format(
+      "> Engine: `%s` · Results: `%d` · `f` 字母跳转 · `<CR>` 打开 · `o` 新地址/搜索 · `H`/`L` 后退/前进",
+      used_engine,
+      #items
+    ),
+    "",
+  }
+  for i, item in ipairs(items) do
+    local title = tostring(item.title or item.url):gsub("%[", "("):gsub("%]", ")")
+    local url = tostring(item.url or "")
+    local host = extract_host(url)
+    table.insert(out, string.format("%d. **[%s](%s)**", i, title, url))
+    local snip = vim.trim(tostring(item.snippet or ""))
+    if snip ~= "" then
+      table.insert(out, string.format("   `%s` — %s", host, snip))
+    elseif host ~= "" then
+      table.insert(out, string.format("   `%s`", host))
+    end
+    table.insert(out, "")
+  end
+  return table.concat(out, "\n") .. "\n"
+end
+
+local function load_entry(entry, reuse_buf, state, opts)
+  opts = opts or {}
+  if entry.kind == "bookmarks" then
+    render_markdown_buffer(entry, bookmarks.render_markdown(), reuse_buf, state)
+    return
+  end
+
+  if entry.kind == "search" then
+    if entry.cached_markdown and not opts.force_refresh then
+      render_markdown_buffer(entry, entry.cached_markdown, reuse_buf, state)
+      return
+    end
+    if config.is_offline() then
+      vim.notify("htmlview: 当前为离线模式，无法搜索网页", vim.log.levels.WARN)
+      return
+    end
+    local script = M._script_path()
+    if vim.fn.filereadable(script) ~= 1 then
+      vim.notify("htmlview: 缺少转换脚本 " .. script, vim.log.levels.ERROR)
+      return
+    end
+    vim.notify('htmlview: 正在搜索 "' .. entry.query .. '" ...', vim.log.levels.INFO)
+    vim.system(
+      { M._python_exe(), script, "--search", "--engine", entry.engine, "--limit", tostring(entry.limit), entry.query },
+      { text = true },
+      function(res)
+        vim.schedule(function()
+          if res.code ~= 0 then
+            vim.notify("htmlview: 搜索失败: " .. vim.trim(tostring(res.stderr or res.code)), vim.log.levels.ERROR)
+            return
+          end
+          local ok, items = pcall(vim.json.decode, res.stdout or "")
+          if not ok or type(items) ~= "table" or #items == 0 then
+            vim.notify("htmlview: 未找到相关结果（可能被搜索引擎限流或网络不可达）", vim.log.levels.WARN)
+            return
+          end
+          local used_engine = items[1].engine or entry.engine
+          local md = format_search_results_md(entry.query, used_engine, items)
+          entry.cached_markdown = md
+          render_markdown_buffer(entry, md, reuse_buf, state)
+        end)
+      end
+    )
+    return
+  end
+
   local py = M._python_exe()
   local script = M._script_path()
   if vim.fn.filereadable(script) ~= 1 then
@@ -437,13 +686,13 @@ function M.open(target, opts)
   local raw = opts.raw == true
   target = vim.trim(tostring(target or ""))
 
-  local entry = { raw = raw }
+  local entry = { kind = "page", raw = raw }
   if target == "" then
     local buf = vim.api.nvim_get_current_buf()
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
     local content = table.concat(lines, "\n")
     if vim.trim(content) == "" then
-      M.prompt(opts)
+      M.omnibox({ new_split = false })
       return
     end
     local name = vim.api.nvim_buf_get_name(buf)
@@ -460,37 +709,12 @@ function M.open(target, opts)
   end
 
   local reuse_buf = opts.reuse_buf
-  local state
-  if reuse_buf and vim.api.nvim_buf_is_valid(reuse_buf) then
-    local existing = current_state(reuse_buf)
-    if existing and opts.push_history ~= false then
-      local hist = {}
-      for i = 1, existing.index do
-        hist[i] = existing.history[i]
-      end
-      table.insert(hist, entry)
-      state = { history = hist, index = #hist }
-    elseif existing then
-      state = existing
-    end
-  end
-  if not state then
-    state = { history = { entry }, index = 1 }
-  end
-
+  local state = push_state(reuse_buf, entry, opts.push_history)
   load_entry(entry, reuse_buf, state)
 end
 
----Follow the Markdown link or bare URL under cursor in a preview buffer.
-function M.follow_link()
+local function navigate_link(found, new_split)
   local buf = vim.api.nvim_get_current_buf()
-  local line = vim.api.nvim_get_current_line()
-  local col = vim.api.nvim_win_get_cursor(0)[2] + 1
-  local found = M._extract_link_at(line, col)
-  if not found then
-    vim.notify("htmlview: 当前行未找到链接或图片", vim.log.levels.INFO)
-    return
-  end
   local entry = current_entry(buf)
   local base = entry and entry.target or vim.api.nvim_buf_get_name(buf)
   local resolved = M._resolve_target(found.target, base)
@@ -498,11 +722,35 @@ function M.follow_link()
     M.open_image(resolved)
     return
   end
+  local reuse = (not new_split and current_state(buf)) and buf or nil
   M.open(resolved, {
     raw = entry and entry.raw or false,
-    reuse_buf = current_state(buf) and buf or nil,
+    reuse_buf = reuse,
     push_history = true,
   })
+end
+
+---Activate Vimium-style link hints (`f` / `F`).
+---@param opts? { new_split?: boolean }
+function M.hints(opts)
+  opts = opts or {}
+  hints.pick(M._extract_all_links, function(picked)
+    navigate_link(picked, opts.new_split == true)
+  end)
+end
+
+---Follow the Markdown link or bare URL under cursor in a preview buffer.
+---@param opts? { new_split?: boolean }
+function M.follow_link(opts)
+  opts = opts or {}
+  local line = vim.api.nvim_get_current_line()
+  local col = vim.api.nvim_win_get_cursor(0)[2] + 1
+  local found = M._extract_link_at(line, col)
+  if not found then
+    vim.notify("htmlview: 当前行未找到链接或图片", vim.log.levels.INFO)
+    return
+  end
+  navigate_link(found, opts.new_split == true)
 end
 
 function M.back()
@@ -534,7 +782,7 @@ function M.reload()
   if not state or not entry then
     return
   end
-  load_entry(entry, buf, state)
+  load_entry(entry, buf, state, { force_refresh = true })
 end
 
 function M.toggle_raw()
@@ -544,8 +792,48 @@ function M.toggle_raw()
   if not state or not entry then
     return
   end
+  if entry.kind ~= "page" then
+    vim.notify("htmlview: 当前页面不支持切换 raw 模式", vim.log.levels.INFO)
+    return
+  end
   entry.raw = not entry.raw
-  load_entry(entry, buf, state)
+  load_entry(entry, buf, state, { force_refresh = true })
+end
+
+function M.yank_url()
+  local buf = vim.api.nvim_get_current_buf()
+  local entry = current_entry(buf)
+  local url = entry and entry.target or ""
+  if url == "" then
+    vim.notify("htmlview: 当前页没有可复制的 URL", vim.log.levels.WARN)
+    return
+  end
+  pcall(vim.fn.setreg, "+", url)
+  pcall(vim.fn.setreg, '"', url)
+  vim.notify("htmlview: 已复制 " .. url, vim.log.levels.INFO)
+end
+
+function M.toggle_bookmark()
+  local buf = vim.api.nvim_get_current_buf()
+  local state = current_state(buf)
+  local entry = current_entry(buf)
+  local url = entry and entry.target or ""
+  if url == "" then
+    vim.notify("htmlview: 当前页无法加入书签", vim.log.levels.WARN)
+    return
+  end
+  local added = bookmarks.toggle(url, entry.title)
+  update_winbar(vim.api.nvim_get_current_win(), entry, state)
+  vim.notify(added and ("htmlview: 已收藏 " .. url) or ("htmlview: 已取消收藏 " .. url), vim.log.levels.INFO)
+end
+
+function M.open_bookmarks(opts)
+  opts = opts or {}
+  local cur_buf = vim.api.nvim_get_current_buf()
+  local reuse_buf = (not opts.new_split and current_state(cur_buf)) and cur_buf or nil
+  local entry = { kind = "bookmarks", title = "Bookmarks", target = "" }
+  local state = push_state(reuse_buf, entry, true)
+  load_entry(entry, reuse_buf, state)
 end
 
 ---Open a local or remote image with the system image viewer.
@@ -611,12 +899,8 @@ local function get_visual_selection()
   return vim.trim(table.concat(lines, " "):gsub("%s+", " "))
 end
 
-local function extract_host(url)
-  return tostring(url or ""):match("^https?://([^/]+)") or ""
-end
-
 ---@param query? string
----@param opts? { engine?: string, limit?: integer }
+---@param opts? { engine?: string, limit?: integer, new_split?: boolean }
 function M.search(query, opts)
   opts = opts or {}
   if config.is_offline() then
@@ -639,64 +923,49 @@ function M.search(query, opts)
     end
   end
 
-  local script = M._script_path()
-  if vim.fn.filereadable(script) ~= 1 then
-    vim.notify("htmlview: 缺少转换脚本 " .. script, vim.log.levels.ERROR)
-    return
-  end
-
   local cfg = config.get()
   local engine = opts.engine or (cfg.search and cfg.search.engine) or "auto"
-  local limit = tostring(opts.limit or (cfg.search and cfg.search.limit) or 10)
-  local reuse_buf = nil
+  local limit = opts.limit or (cfg.search and cfg.search.limit) or 10
   local cur_buf = vim.api.nvim_get_current_buf()
-  if current_state(cur_buf) then
-    reuse_buf = cur_buf
-  end
+  local reuse_buf = (not opts.new_split and current_state(cur_buf)) and cur_buf or nil
 
-  vim.notify('htmlview: 正在搜索 "' .. query .. '" ...', vim.log.levels.INFO)
-  vim.system(
-    { M._python_exe(), script, "--search", "--engine", engine, "--limit", limit, query },
-    { text = true },
-    function(res)
-      vim.schedule(function()
-        if res.code ~= 0 then
-          vim.notify("htmlview: 搜索失败: " .. vim.trim(tostring(res.stderr or res.code)), vim.log.levels.ERROR)
-          return
-        end
-        local ok, items = pcall(vim.json.decode, res.stdout or "")
-        if not ok or type(items) ~= "table" or #items == 0 then
-          vim.notify("htmlview: 未找到相关结果（可能被搜索引擎限流或网络不可达）", vim.log.levels.WARN)
-          return
-        end
-        local used_engine = items[1].engine or engine
-        vim.ui.select(items, {
-          prompt = string.format("Web 搜索 [%s]: %s", used_engine, query),
-          format_item = function(item)
-            local host = extract_host(item.url)
-            local snip = item.snippet and item.snippet ~= "" and (" — " .. item.snippet:sub(1, 60)) or ""
-            return string.format("%s  (%s)%s", item.title or item.url, host, snip)
-          end,
-        }, function(choice)
-          if choice and choice.url then
-            M.open(choice.url, {
-              reuse_buf = reuse_buf,
-              push_history = true,
-            })
-          end
-        end)
-      end)
+  local entry = {
+    kind = "search",
+    query = query,
+    engine = engine,
+    limit = limit,
+    title = "Search: " .. query,
+    target = "",
+  }
+  local state = push_state(reuse_buf, entry, true)
+  load_entry(entry, reuse_buf, state)
+end
+
+---Vimium-style Omnibox (`o` / `O`): accepts URL, domain, local HTML file, or search query.
+---@param opts? { new_split?: boolean }
+function M.omnibox(opts)
+  opts = opts or {}
+  local cur_buf = vim.api.nvim_get_current_buf()
+  local entry = current_entry(cur_buf)
+  local default_text = (entry and entry.target and entry.target ~= "") and entry.target or ""
+  local prompt_str = opts.new_split and "Open (new split) URL / 文件 / 搜索词: " or "Open URL / 文件 / 搜索词: "
+  vim.ui.input({ prompt = prompt_str, default = default_text }, function(input)
+    if not input or vim.trim(input) == "" then
+      return
     end
-  )
+    local parsed = M._classify_omnibox(input)
+    local reuse_buf = (not opts.new_split and current_state(cur_buf)) and cur_buf or nil
+    if parsed.kind == "search" then
+      M.search(parsed.value, { new_split = opts.new_split })
+    else
+      M.open(parsed.value, { reuse_buf = reuse_buf, push_history = true })
+    end
+  end)
 end
 
 ---@param opts? { raw?: boolean }
 function M.prompt(opts)
-  vim.ui.input({ prompt = "HTML 文件路径或 URL: " }, function(input)
-    if input and vim.trim(input) ~= "" then
-      M.open(input, opts)
-    end
-  end)
+  M.omnibox(opts)
 end
 
 function M.setup(opts)
@@ -709,8 +978,8 @@ function M.setup(opts)
     end
     if cfg.keymaps.prompt and cfg.keymaps.prompt ~= "" then
       vim.keymap.set("n", cfg.keymaps.prompt, function()
-        M.prompt()
-      end, { desc = "网页/HTML 转 Markdown 浏览" })
+        M.omnibox()
+      end, { desc = "网页/HTML 转 Markdown 浏览 (Omnibox)" })
     end
     if cfg.keymaps.image and cfg.keymaps.image ~= "" then
       vim.keymap.set("n", cfg.keymaps.image, function()

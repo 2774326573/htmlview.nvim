@@ -1,27 +1,27 @@
-*htmlview.txt*  Read HTML files & web pages as Markdown in Neovim
+*htmlview.txt*  Vimium-style Markdown web browser & HTML reader for Neovim
 
 ==============================================================================
 CONTENTS                                                   *htmlview-contents*
 
     1. Introduction ........................... |htmlview-intro|
     2. Commands ............................... |htmlview-commands|
-    3. Preview Keymaps ........................ |htmlview-keymaps|
+    3. Vimium Preview Keymaps ................. |htmlview-keymaps|
     4. Configuration .......................... |htmlview-config|
     5. Health Check ........................... |htmlview-health|
 
 ==============================================================================
 1. Introduction                                               *htmlview-intro*
 
-`htmlview.nvim` converts local HTML files, the current HTML buffer, or remote
-web pages into clean GFM Markdown inside a Neovim buffer (working seamlessly
-with `render-markdown.nvim`). It supports:
+`htmlview.nvim` turns Neovim into a lightweight, Vimium-style Markdown browser
+for local HTML files, remote web pages, and web search results.
 
 - Main-content extraction via `trafilatura` (falls back to `beautifulsoup4`
   and Python's standard library `html.parser`).
-- In-buffer link navigation (`<CR>`) and history stack (`<BS>` / `]h`).
-- Web search (`:WebSearch`, Google with automatic Bing fallback).
-- Local and remote image viewing (`:ImgView`, via system viewer).
-- Offline mode guard (`NVIM_OFFLINE=1` or `setup({ offline = true })`).
+- Vimium-style Link Hints (`f` / `F`), history (`H` / `L`), Omnibox (`o` / `O`),
+  half-page scroll (`d` / `u`), URL yank (`yy`), and bookmarks (`b` / `m`).
+- Search results rendered as a navigable Markdown page in history (`:WebSearch`).
+- Top address bar (`winbar`) showing navigation state, bookmark star, and URL.
+- Local and remote image viewing (`:ImgView` / `gi`).
 
 ==============================================================================
 2. Commands                                                *htmlview-commands*
@@ -34,8 +34,8 @@ with `render-markdown.nvim`). It supports:
 
                                                                   *:WebSearch*
 :WebSearch [query]
-    Search the web (defaults to Google -> Bing fallback), display results via
-    `vim.ui.select`, and open the selected page in Markdown preview.
+    Search the web (defaults to Google -> Bing fallback) and render results as
+    a Markdown page inside the browser history stack.
 
                                                                     *:ImgView*
 :ImgView [path|url]
@@ -43,19 +43,28 @@ with `render-markdown.nvim`). It supports:
     When called without arguments, extracts the image/link under the cursor.
 
 ==============================================================================
-3. Preview Keymaps                                          *htmlview-keymaps*
+3. Vimium Preview Keymaps                                   *htmlview-keymaps*
 
 Inside a preview buffer:
-    <CR>    Follow link under cursor (or open image if target is an image)
-    <BS>    Navigate back in history
-    ]h      Navigate forward in history
+    f       Link Hints — open selected link/image in current page
+    F       Link Hints — open selected link/image in a new split
+    H / <BS>  History back
+    L / ]h    History forward
+    o / O   Omnibox (URL, bare domain, local file, or search query; O = new split)
+    d / u   Scroll half-page down / up
+    yy      Yank current page URL to clipboard
+    b       Open bookmarks page
+    m       Toggle bookmark for current page
     r       Reload current page
     R       Toggle clean extraction vs full `<body>` (`--raw`)
-    s       Start a new web search
+    <CR>    Open link/image under cursor
+    <Tab>   Jump to next link
+    <S-Tab> Jump to previous link
     gi      View image under cursor
     gx      Open link under cursor (or current page) in external browser
+    s       Start a new web search
     gw      Toggle line wrap
-    q       Close preview window
+    x / q   Close preview window
 
 ==============================================================================
 4. Configuration                                             *htmlview-config*
