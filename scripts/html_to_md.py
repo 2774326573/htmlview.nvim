@@ -21,6 +21,8 @@ import json
 import mimetypes
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from html.parser import HTMLParser
@@ -56,14 +58,61 @@ def is_offline():
     return val in ("1", "true", "yes")
 
 
-def fetch_url(url, timeout=20, attempts=3):
-    if is_offline():
-        raise RuntimeError("offline mode enabled (NVIM_OFFLINE=1); refusing to fetch " + url)
-    headers = {
-        "User-Agent": "nvim-htmlview/1.0",
-        "Accept-Encoding": "gzip",
-        "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-    }
+def _fetch_bytes_curl(url, headers, timeout=20):
+    curl = shutil.which("curl")
+    if not curl:
+        raise RuntimeError("curl not found")
+    fd, tmp_path = tempfile.mkstemp(prefix="htmlview_curl_")
+    os.close(fd)
+    try:
+        cmd = [
+            curl, "-fsSL", "--compressed",
+            "--connect-timeout", str(min(10, timeout)),
+            "--max-time", str(timeout),
+            "--retry", "2", "--retry-delay", "1",
+            "-o", tmp_path,
+            "-w", "%{url_effective}\t%{content_type}",
+        ]
+        for k, v in headers.items():
+            if k.lower() == "accept-encoding":
+                continue
+            cmd.extend(["-H", f"{k}: {v}"])
+        cmd.append(url)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if res.returncode != 0:
+            raise RuntimeError((res.stderr or f"curl exit {res.returncode}").strip())
+        with open(tmp_path, "rb") as f:
+            data = f.read()
+        meta = (res.stdout or "").strip()
+        final_url, content_type = url, ""
+        if "\t" in meta:
+            parts = meta.split("\t", 1)
+            final_url = parts[0].strip() or url
+            content_type = parts[1].strip()
+        elif meta:
+            final_url = meta
+        return data, final_url, content_type
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
+def _fetch_bytes_urllib3(url, headers, timeout=20):
+    import urllib3
+
+    http = urllib3.PoolManager()
+    resp = http.request("GET", url, headers=headers, timeout=float(timeout), retries=2)
+    if resp.status >= 400:
+        raise RuntimeError(f"HTTP {resp.status}")
+    final_url = resp.geturl() if hasattr(resp, "geturl") else url
+    content_type = resp.headers.get("Content-Type") or ""
+    return resp.data, final_url, content_type
+
+
+def _fetch_bytes_urllib(url, headers, timeout=20, attempts=2):
     last_err = None
     for _ in range(max(1, attempts)):
         try:
@@ -73,44 +122,63 @@ def fetch_url(url, timeout=20, attempts=3):
                 enc = (resp.headers.get("Content-Encoding") or "").lower()
                 if "gzip" in enc:
                     raw = gzip.decompress(raw)
-                charset = resp.headers.get_content_charset() or "utf-8"
-                return raw.decode(charset, errors="replace"), resp.geturl()
+                content_type = resp.headers.get("Content-Type") or ""
+                return raw, resp.geturl(), content_type
         except HTTPError as exc:
             last_err = exc
             if 400 <= exc.code < 500:
                 break
         except (URLError, HTTPException, OSError, ValueError) as exc:
             last_err = exc
-    raise RuntimeError("failed to fetch %s: %s" % (url, last_err))
+    raise RuntimeError(str(last_err or "urllib failed"))
 
 
-def fetch_image(url, timeout=20, attempts=3):
+def _extract_charset(content_type):
+    m = re.search(r"charset=([^\s;]+)", content_type or "", re.IGNORECASE)
+    return m.group(1).strip("\"'") if m else "utf-8"
+
+
+def _fetch_bytes(url, headers, timeout=20, attempts=2):
+    errors = []
+    for name, fn in (
+        ("curl", lambda: _fetch_bytes_curl(url, headers, timeout=timeout)),
+        ("urllib3", lambda: _fetch_bytes_urllib3(url, headers, timeout=timeout)),
+        ("urllib", lambda: _fetch_bytes_urllib(url, headers, timeout=timeout, attempts=attempts)),
+    ):
+        try:
+            data, final_url, content_type = fn()
+            if data:
+                return data, final_url, content_type
+            errors.append(f"{name}: empty response")
+        except ImportError:
+            continue
+        except Exception as exc:
+            errors.append(f"{name}: {exc}")
+    raise RuntimeError("failed to fetch %s: %s" % (url, "; ".join(errors)))
+
+
+def fetch_url(url, timeout=20, attempts=2):
+    if is_offline():
+        raise RuntimeError("offline mode enabled (NVIM_OFFLINE=1); refusing to fetch " + url)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+        "Accept-Encoding": "gzip",
+        "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    }
+    data, final_url, content_type = _fetch_bytes(url, headers, timeout=timeout, attempts=attempts)
+    charset = _extract_charset(content_type)
+    return data.decode(charset, errors="replace"), final_url
+
+
+def fetch_image(url, timeout=20, attempts=2):
     if is_offline():
         raise RuntimeError("offline mode enabled (NVIM_OFFLINE=1); refusing to fetch image " + url)
     headers = {
-        "User-Agent": "nvim-htmlview/1.0",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
         "Accept": "image/*,*/*;q=0.8",
     }
-    last_err = None
-    data = None
-    content_type = ""
-    for _ in range(max(1, attempts)):
-        try:
-            req = Request(url, headers=headers)
-            with urlopen(req, timeout=timeout) as resp:
-                data = resp.read()
-                content_type = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            if data:
-                break
-            last_err = ValueError("empty image response")
-        except HTTPError as exc:
-            last_err = exc
-            if 400 <= exc.code < 500:
-                break
-        except (URLError, HTTPException, OSError, ValueError) as exc:
-            last_err = exc
-    if not data:
-        raise RuntimeError("failed to fetch image %s: %s" % (url, last_err))
+    data, _, raw_ct = _fetch_bytes(url, headers, timeout=timeout, attempts=attempts)
+    content_type = (raw_ct or "").split(";")[0].strip().lower()
 
     ext = os.path.splitext(urlparse(url).path)[1].lower()
     if ext not in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico", ".avif"):
