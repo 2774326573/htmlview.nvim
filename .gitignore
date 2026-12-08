@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+doc/tags
+.DS_Store
+Thumbs.db

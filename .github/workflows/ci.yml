@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: pip install trafilatura beautifulsoup4 lxml
+      - name: Run Python unit tests
+        run: python -m unittest -v tests/test_html_to_md.py
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: stable
+      - name: Run Neovim smoke test
+        run: nvim --headless -u NONE --cmd "set rtp^=." -l tests/htmlview_smoke.lua

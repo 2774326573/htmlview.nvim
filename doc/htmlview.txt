@@ -1,0 +1,87 @@
+*htmlview.txt*  Read HTML files & web pages as Markdown in Neovim
+
+==============================================================================
+CONTENTS                                                   *htmlview-contents*
+
+    1. Introduction ........................... |htmlview-intro|
+    2. Commands ............................... |htmlview-commands|
+    3. Preview Keymaps ........................ |htmlview-keymaps|
+    4. Configuration .......................... |htmlview-config|
+    5. Health Check ........................... |htmlview-health|
+
+==============================================================================
+1. Introduction                                               *htmlview-intro*
+
+`htmlview.nvim` converts local HTML files, the current HTML buffer, or remote
+web pages into clean GFM Markdown inside a Neovim buffer (working seamlessly
+with `render-markdown.nvim`). It supports:
+
+- Main-content extraction via `trafilatura` (falls back to `beautifulsoup4`
+  and Python's standard library `html.parser`).
+- In-buffer link navigation (`<CR>`) and history stack (`<BS>` / `]h`).
+- Web search (`:WebSearch`, Google with automatic Bing fallback).
+- Local and remote image viewing (`:ImgView`, via system viewer).
+- Offline mode guard (`NVIM_OFFLINE=1` or `setup({ offline = true })`).
+
+==============================================================================
+2. Commands                                                *htmlview-commands*
+
+                                                                   *:HtmlToMd*
+:HtmlToMd[!] [path|url]
+    Convert the current buffer (if no argument), a local HTML file, or a web
+    URL into a read-only Markdown preview split. With `!`, disables
+    boilerplate stripping (`--raw`) and keeps the full `<body>`.
+
+                                                                  *:WebSearch*
+:WebSearch [query]
+    Search the web (defaults to Google -> Bing fallback), display results via
+    `vim.ui.select`, and open the selected page in Markdown preview.
+
+                                                                    *:ImgView*
+:ImgView [path|url]
+    Open a local or remote image with the system image viewer (`vim.ui.open`).
+    When called without arguments, extracts the image/link under the cursor.
+
+==============================================================================
+3. Preview Keymaps                                          *htmlview-keymaps*
+
+Inside a preview buffer:
+    <CR>    Follow link under cursor (or open image if target is an image)
+    <BS>    Navigate back in history
+    ]h      Navigate forward in history
+    r       Reload current page
+    R       Toggle clean extraction vs full `<body>` (`--raw`)
+    s       Start a new web search
+    gi      View image under cursor
+    gx      Open link under cursor (or current page) in external browser
+    gw      Toggle line wrap
+    q       Close preview window
+
+==============================================================================
+4. Configuration                                             *htmlview-config*
+
+>lua
+    require("htmlview").setup({
+      python = nil,          -- optional explicit Python path
+      offline = false,       -- boolean or function(): boolean
+      backend = "auto",      -- "auto" | "trafilatura" | "bs4" | "stdlib"
+      search = {
+        engine = "auto",     -- "auto" (google -> bing) | "google" | "bing" | "ddg" | "wiki"
+        limit = 10,
+      },
+      keymaps = {            -- or `false` to disable global keymaps
+        preview_buffer = "<leader>mh",
+        prompt = "<leader>mH",
+        image = "<leader>mi",
+        search = "<leader>ms",
+      },
+    })
+<
+
+==============================================================================
+5. Health Check                                              *htmlview-health*
+
+Run `:checkhealth htmlview` to verify Python, `trafilatura`, `beautifulsoup4`,
+script location, and offline status.
+
+vim:tw=78:ts=8:ft=help:norl:
