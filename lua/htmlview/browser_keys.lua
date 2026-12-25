@@ -50,10 +50,121 @@ function M.attach(s, send, navigate, close)
     end)
   end
 
+  local menu_win
+  local function close_menu(command_id)
+    if menu_win and api.nvim_win_is_valid(menu_win) then
+      pcall(api.nvim_win_close, menu_win, true)
+    end
+    menu_win = nil
+    if command_id ~= nil then
+      send("menuPick", command_id)
+    end
+  end
+
+  local function open_menu(menu)
+    close_menu(nil)
+    if not menu or type(menu.items) ~= "table" or #menu.items == 0 then
+      send("menuPick", -1)
+      return
+    end
+    local stack = { { items = menu.items, title = menu.kind or "Menu", row = 1 } }
+    local buf = api.nvim_create_buf(false, true)
+    vim.bo[buf].bufhidden = "wipe"
+    vim.bo[buf].modifiable = false
+
+    local function render()
+      local top = stack[#stack]
+      local lines = {}
+      local max_w = #top.title + 8
+      for _, item in ipairs(top.items) do
+        local suffix = (item.children and #item.children > 0) and "  ▸" or ""
+        local prefix = item.enabled == false and "× " or "  "
+        local line = prefix .. (item.label or "") .. suffix
+        lines[#lines + 1] = line
+        max_w = math.max(max_w, vim.fn.strdisplaywidth(line) + 2)
+      end
+      vim.bo[buf].modifiable = true
+      api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+      vim.bo[buf].modifiable = false
+      local width = math.min(math.max(max_w, 24), math.max(24, vim.o.columns - 6))
+      local height = math.min(#lines, math.max(1, vim.o.lines - 6))
+      local cfg = {
+        relative = "editor",
+        row = math.max(1, math.floor((vim.o.lines - height) / 2)),
+        col = math.max(1, math.floor((vim.o.columns - width) / 2)),
+        width = width,
+        height = height,
+        style = "minimal",
+        border = "rounded",
+        title = (#stack > 1 and " h:返回  " or " ") .. top.title .. "  (hjkl / Enter / Esc) ",
+        title_pos = "center",
+      }
+      if menu_win and api.nvim_win_is_valid(menu_win) then
+        api.nvim_win_set_config(menu_win, cfg)
+      else
+        menu_win = api.nvim_open_win(buf, true, cfg)
+        vim.wo[menu_win].cursorline = true
+      end
+      local row = math.min(math.max(top.row or 1, 1), #top.items)
+      pcall(api.nvim_win_set_cursor, menu_win, { row, 0 })
+    end
+
+    local done = false
+    local function finish(command_id)
+      if done then return end
+      done = true
+      close_menu(command_id)
+    end
+
+    local function move(delta)
+      local top = stack[#stack]
+      local count = #top.items
+      top.row = ((top.row - 1 + delta) % count) + 1
+      pcall(api.nvim_win_set_cursor, menu_win, { top.row, 0 })
+    end
+
+    local function accept()
+      local top = stack[#stack]
+      local item = top.items[top.row]
+      if not item or item.enabled == false then return end
+      if item.children and #item.children > 0 then
+        stack[#stack + 1] = { items = item.children, title = item.label or "Submenu", row = 1 }
+        render()
+        return
+      end
+      finish(item.id)
+    end
+
+    local function back()
+      if #stack > 1 then
+        stack[#stack] = nil
+        render()
+      end
+    end
+
+    local mopts = { buffer = buf, silent = true, nowait = true }
+    vim.keymap.set("n", "j", function() move(1) end, mopts)
+    vim.keymap.set("n", "<Down>", function() move(1) end, mopts)
+    vim.keymap.set("n", "k", function() move(-1) end, mopts)
+    vim.keymap.set("n", "<Up>", function() move(-1) end, mopts)
+    vim.keymap.set("n", "l", accept, mopts)
+    vim.keymap.set("n", "<Right>", accept, mopts)
+    vim.keymap.set("n", "<CR>", accept, mopts)
+    vim.keymap.set("n", "h", back, mopts)
+    vim.keymap.set("n", "<Left>", back, mopts)
+    vim.keymap.set("n", "<Esc>", function() finish(-1) end, mopts)
+    vim.keymap.set("n", "q", function() finish(-1) end, mopts)
+    api.nvim_create_autocmd("BufWipeout", {
+      buffer = buf, once = true, callback = function() finish(-1) end,
+    })
+    render()
+  end
+
   s.update = function(event)
     if event.url then s.search = nil end
     if event.extension ~= nil then s.extension = event.extension end
     if event.promptAddress and current() then vim.schedule(function() if current() then open(true) end end) end
+    if event.menu then vim.schedule(function() open_menu(event.menu) end) end
     if event.extension ~= nil or event.chromeTitle or event.url or event.matches or event.webFocused ~= nil or event.audioPlaying ~= nil then bar() end
   end
   bar()

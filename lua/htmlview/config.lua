@@ -18,6 +18,8 @@ M.defaults = {
   browser = {
     -- Prefer the embedded graphical browser when available; falls back to Markdown view otherwise.
     default = true,
+    -- Initial split side: "right" or "left".
+    split = "right",
   },
   -- Set to false to disable default global keymaps (e.g. when defining `keys` in lazy.nvim).
   keymaps = {

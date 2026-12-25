@@ -188,7 +188,8 @@ function M.open(url, force_embedded, profile)
   end
 
   local buf = api.nvim_create_buf(false, true)
-  local win = api.nvim_open_win(buf, true, { split = "right", win = -1 })
+  local side = ((config.get().browser or {}).split == "left") and "left" or "right"
+  local win = api.nvim_open_win(buf, true, { split = side, win = -1 })
   vim.bo[buf].bufhidden = "wipe"
   vim.bo[buf].filetype = "htmlview-browser"
   vim.bo[buf].modifiable = false

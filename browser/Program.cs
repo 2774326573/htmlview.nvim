@@ -52,6 +52,9 @@ sealed class BrowserPanel : Panel
     [DllImport("user32.dll", SetLastError = true)] static extern nint SetParent(nint child, nint parent);
     [DllImport("user32.dll")] static extern nint GetParent(nint child);
     [DllImport("user32.dll")] static extern nint SetFocus(nint hwnd);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] static extern bool IsWindow(nint hwnd);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(nint hwnd, StringBuilder text, int size);
@@ -68,6 +71,7 @@ sealed class BrowserPanel : Panel
     string? pendingNavigation;
     bool ready, webFocused;
     ChromeCast? projection;
+    (CoreWebView2ContextMenuRequestedEventArgs Args, CoreWebView2Deferral Deferral)? pendingMenu;
     static readonly string Home = new Uri(Path.Combine(AppContext.BaseDirectory, "demo.html")).AbsoluteUri;
     string LocationText => web.Source == null || web.Source.AbsoluteUri == Home ? "htmlview://home" : web.Source.AbsoluteUri;
 
@@ -111,7 +115,7 @@ sealed class BrowserPanel : Panel
                 e.Handled = true;
                 BeginInvoke(() =>
                 {
-                    SetFocus(parent);
+                    ReturnToEditor();
                     if (address) Program.Report(new { promptAddress = true });
                 });
             }
@@ -137,6 +141,65 @@ sealed class BrowserPanel : Panel
         {
             webFocused = web.ContainsFocus;
             Program.Report(new { webFocused });
+        }
+    }
+
+    void ReturnToEditor()
+    {
+        if (!IsWindow(parent)) return;
+        uint targetThread = GetWindowThreadProcessId(parent, out _);
+        uint currentThread = GetCurrentThreadId();
+        bool attached = targetThread != 0 && targetThread != currentThread && AttachThreadInput(currentThread, targetThread, true);
+        try
+        {
+            SetForegroundWindow(parent);
+            SetFocus(parent);
+        }
+        finally
+        {
+            if (attached) AttachThreadInput(currentThread, targetThread, false);
+        }
+        if (webFocused)
+        {
+            webFocused = false;
+            Program.Report(new { webFocused = false });
+        }
+    }
+
+    static List<object> SerializeMenuItems(IList<CoreWebView2ContextMenuItem> items)
+    {
+        var list = new List<object>();
+        foreach (var item in items)
+        {
+            if (item.Kind == CoreWebView2ContextMenuItemKind.Separator) continue;
+            var label = item.Label.Replace("&", "");
+            var children = item.Kind == CoreWebView2ContextMenuItemKind.Submenu
+                ? SerializeMenuItems(item.Children)
+                : null;
+            list.Add(new
+            {
+                id = item.CommandId,
+                label,
+                enabled = item.IsEnabled,
+                children = children is { Count: > 0 } ? children : null,
+            });
+        }
+        return list;
+    }
+
+    void CompleteMenu(int? commandId)
+    {
+        if (pendingMenu is not { } menu) return;
+        pendingMenu = null;
+        try
+        {
+            menu.Args.Handled = true;
+            if (commandId is int id && id >= 0)
+                menu.Args.SelectedCommandId = id;
+        }
+        finally
+        {
+            menu.Deferral.Complete();
         }
     }
 
@@ -268,7 +331,25 @@ sealed class BrowserPanel : Panel
                 await web.EnsureCoreWebView2Async();
                 var core = web.CoreWebView2;
                 core.Settings.AreHostObjectsAllowed = false;
-                core.ContextMenuRequested += (_, e) => Program.Report(new { menuItems = e.MenuItems.Count, menuKind = e.ContextMenuTarget.Kind.ToString() });
+                core.ContextMenuRequested += (_, e) =>
+                {
+                    CompleteMenu(null);
+                    var items = SerializeMenuItems(e.MenuItems);
+                    if (items.Count == 0)
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    e.Handled = true;
+                    pendingMenu = (e, e.GetDeferral());
+                    ReturnToEditor();
+                    Program.Report(new
+                    {
+                        menuItems = items.Count,
+                        menuKind = e.ContextMenuTarget.Kind.ToString(),
+                        menu = new { kind = e.ContextMenuTarget.Kind.ToString(), items },
+                    });
+                };
                 void ReportAudio() => Program.Report(new { audioPlaying = core.IsDocumentPlayingAudio, hostMuted = core.IsMuted });
                 core.IsDocumentPlayingAudioChanged += (_, _) => ReportAudio();
                 core.IsMutedChanged += (_, _) => ReportAudio();
@@ -315,6 +396,12 @@ sealed class BrowserPanel : Panel
                 case "previous": web.CoreWebView2.Find.FindPrevious(); break;
                 case "clear": web.CoreWebView2.Find.Stop(); break;
                 case "context": await ShowPageMenu(); break;
+                case "menuPick":
+                    int? pickId = cmd.Value is { ValueKind: JsonValueKind.Number } v && v.TryGetInt32(out var parsedId)
+                        ? parsedId
+                        : null;
+                    CompleteMenu(pickId);
+                    break;
                 case "media": case "scroll": case "input": case "hints": case "pick": case "prefix": case "cancel":
                     await PageCommand(cmd);
                     break;
@@ -343,7 +430,7 @@ sealed class BrowserPanel : Panel
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { timer.Dispose(); projection?.Dispose(); }
+        if (disposing) { CompleteMenu(null); timer.Dispose(); projection?.Dispose(); }
         base.Dispose(disposing);
     }
 }
