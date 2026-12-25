@@ -16,11 +16,11 @@ function M.attach(s, send, navigate, close)
     if not api.nvim_win_is_valid(s.win) then return end
     local state = vim.b[s.buf].htmlview_browser or {}
     local mode = state.webFocused and "INPUT · Esc×2" or "NORMAL"
-    local prompt = "f 链接  K 右键  o 地址  / 搜索  q 关闭"
+    local prompt = "f 链接  K 右键  o 地址  / 搜索  ? 帮助  q 关闭"
     if s.chrome then
       mode = (state.extension and "CHROME+ · " or "CHROME · ") .. s.chrome
       prompt = state.webFocused and (state.returnKey and "Ctrl+[ 返回 Neovim" or "点击窗口栏返回 Neovim")
-        or (state.extension and "f 链接  / 查找  gp 播放  gb 书签  q 关闭" or "j/k 滚动  K 右键  i 交互  gb 书签  q 关闭")
+        or (state.extension and "f 链接  / 查找  gp 播放  gb 书签  ? 帮助  q 关闭" or "j/k 滚动  K 右键  i 交互  gb 书签  ? 帮助  q 关闭")
     elseif state.audioPlaying then mode = mode .. " · AUDIO" end
     if s.prefix then
       prompt = "选择 " .. s.prefix:upper() .. "  Esc 取消"
@@ -183,6 +183,67 @@ function M.attach(s, send, navigate, close)
   map("O", "edit URL", function() open(true) end)
   map("gh", "home", function() navigate("") end)
   map("gx", "open in Chrome", function() require("htmlview.chrome").current() end)
+  map("?", "show help", function()
+    local eng = require("htmlview.config").search_engine()
+    local lines = {
+      "HTMLView 图形化浏览器快捷键",
+      "",
+      "  [导航与滚动]",
+      "  h / j / k / l     上下左右滚动页面",
+      "  <C-d> / <C-u>     向下 / 向上半页",
+      "  <C-f> / <C-b>     向下 / 向上整页",
+      "  gg / G            回到顶部 / 滚动到底部",
+      "  H / L             后退 / 前进",
+      "  r                 刷新页面",
+      "  gh                返回默认主页",
+      "",
+      "  [链接、菜单与输入]",
+      "  f                 字母标签跳转（支持穿透 open shadowRoot）",
+      "  o / O             输入新网址 / 编辑当前网址",
+      "  i / gi            聚焦网页 / 聚焦第一个输入框",
+      "  Esc×2 / Ctrl+[    从网页输入退回 Neovim（保留窗口）",
+      "  Ctrl+L            从网页退回并打开地址栏",
+      "  K                 弹出右键菜单（Neovim 浮窗）",
+      "    菜单内: j/k 移动  l/<CR> 执行或展开  h 返回  Esc/q 取消",
+      "  yy                复制当前网址",
+      "",
+      "  [查找、媒体与引擎]",
+      "  /   n / N   Esc   页内查找 / 下一个 / 上一个 / 清除",
+      "  gp / gm           播放暂停 / 静音切换",
+      "  [v / ]v           后退 / 快进 5 秒（支持计数）",
+      "  gs                切换搜索引擎 bing <-> google（当前: " .. eng .. "）",
+      "  gb / gx           Chrome 书签 / 在 Chrome 打开当前页",
+      "",
+      "  [窗口与退出]",
+      "  <C-w>H / <C-w>L   将浏览器移到左侧 / 右侧",
+      "  ?                 显示 / 关闭本帮助",
+      "  q                 关闭浏览器并清理分屏窗口",
+    }
+    local buf = api.nvim_create_buf(false, true)
+    vim.bo[buf].bufhidden = "wipe"
+    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.bo[buf].modifiable = false
+    local width = math.min(68, math.max(36, vim.o.columns - 6))
+    local height = math.min(#lines, math.max(8, vim.o.lines - 6))
+    local win = api.nvim_open_win(buf, true, {
+      relative = "editor",
+      row = math.max(1, math.floor((vim.o.lines - height) / 2)),
+      col = math.max(1, math.floor((vim.o.columns - width) / 2)),
+      width = width,
+      height = height,
+      style = "minimal",
+      border = "rounded",
+      title = " HTMLView 帮助  (q / Esc / ? 关闭) ",
+      title_pos = "center",
+    })
+    vim.wo[win].cursorline = false
+    local function close_help()
+      if api.nvim_win_is_valid(win) then pcall(api.nvim_win_close, win, true) end
+    end
+    for _, key in ipairs({ "q", "<Esc>", "?" }) do
+      vim.keymap.set("n", key, close_help, { buffer = buf, silent = true, nowait = true })
+    end
+  end)
   map("gs", "toggle search engine", function()
     local next_eng = require("htmlview.config").toggle_search_engine()
     vim.notify("HTMLView · Search engine: " .. next_eng, vim.log.levels.INFO)

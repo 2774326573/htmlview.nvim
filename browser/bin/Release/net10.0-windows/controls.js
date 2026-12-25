@@ -58,12 +58,29 @@ function htmlviewControl({ action, value }) {
     return old;
   };
   const editor = 'input:not([type=hidden]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=reset]):not([type=file]),textarea,select,[contenteditable=true]';
+  const deepElementFromPoint = (x, y) => {
+    let el = document.elementFromPoint(x, y);
+    while (el?.shadowRoot) {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el;
+  };
+  const queryAllDeep = (selector, root = document, out = []) => {
+    out.push(...root.querySelectorAll(selector));
+    for (const node of root.querySelectorAll('*')) {
+      if (node.shadowRoot) queryAllDeep(selector, node.shadowRoot, out);
+    }
+    return out;
+  };
   const visible = el => {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight || r.left >= innerWidth || r.right <= 0) return false;
     const x = (Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2;
     const y = (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2;
-    return el.contains(document.elementFromPoint(x, y));
+    const hit = deepElementFromPoint(x, y);
+    return hit === el || el.contains(hit);
   };
 
   if (action === 'media') {
@@ -102,7 +119,7 @@ function htmlviewControl({ action, value }) {
 
   if (action === 'hints') {
     clear();
-    const elements = [...document.querySelectorAll('a[href],button,input,textarea,select,summary,[role=button],[role=link],[contenteditable=true],[onclick]')]
+    const elements = queryAllDeep('a[href],button,input,textarea,select,summary,[role=button],[role=link],[contenteditable=true],[onclick]')
       .filter(el => !el.matches(':disabled,[aria-disabled=true]') && visible(el))
       .slice(0, value.length ** 2);
     const layer = document.createElement('div');
@@ -132,7 +149,7 @@ function htmlviewControl({ action, value }) {
   }
   if (action === 'cancel') { clear(); return { hints: 0 }; }
   if (action === 'pick' || action === 'input') {
-    const el = action === 'input' ? [...document.querySelectorAll(editor)].find(e => !e.disabled && visible(e))
+    const el = action === 'input' ? queryAllDeep(editor).find(e => !e.disabled && visible(e))
       : clear()?.items.get(value)?.el;
     if (!el || !el.isConnected || !visible(el)) return { hints: 0, missing: true };
     const editing = el.matches(editor);
