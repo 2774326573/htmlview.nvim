@@ -51,4 +51,37 @@ function M.is_offline()
   return off == true
 end
 
+local VALID_SEARCH_ENGINES = {
+  auto = true,
+  bing = true,
+  google = true,
+  ddg = true,
+  wiki = true,
+}
+
+M.search_engines = { "bing", "google", "ddg", "wiki", "auto" }
+
+function M.search_engine()
+  local search = M._current.search or {}
+  local eng = tostring(search.engine or "auto"):lower()
+  return VALID_SEARCH_ENGINES[eng] and eng or "auto"
+end
+
+function M.set_search_engine(engine)
+  local eng = vim.trim(tostring(engine or "")):lower()
+  if not VALID_SEARCH_ENGINES[eng] then
+    return false, "Unsupported search engine: " .. eng .. " (expected: bing, google, ddg, wiki, auto)"
+  end
+  M._current.search = M._current.search or {}
+  M._current.search.engine = eng
+  return true, eng
+end
+
+function M.toggle_search_engine()
+  local current = M.search_engine()
+  local next_eng = (current == "google") and "bing" or "google"
+  M.set_search_engine(next_eng)
+  return next_eng
+end
+
 return M

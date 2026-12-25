@@ -72,6 +72,49 @@ vim.api.nvim_create_user_command("ChromeProfile", function()
   require("htmlview.chrome").select_profile()
 end, { desc = "Choose the Chrome profile for this Neovim session" })
 
+vim.api.nvim_create_user_command("SearchEngine", function(opts)
+  local config = require("htmlview.config")
+  local arg = vim.trim(opts.args or "")
+  if opts.bang then
+    local current = config.search_engine()
+    vim.ui.select(config.search_engines, {
+      prompt = "HTMLView search engine (current: " .. current .. ")",
+    }, function(choice)
+      if not choice then
+        return
+      end
+      local ok, res = config.set_search_engine(choice)
+      if ok then
+        vim.notify("HTMLView · Search engine: " .. res, vim.log.levels.INFO)
+      else
+        vim.notify("HTMLView · " .. res, vim.log.levels.WARN)
+      end
+    end)
+    return
+  end
+  if arg == "" then
+    local next_eng = config.toggle_search_engine()
+    vim.notify("HTMLView · Search engine: " .. next_eng, vim.log.levels.INFO)
+    return
+  end
+  local ok, res = config.set_search_engine(arg)
+  if ok then
+    vim.notify("HTMLView · Search engine: " .. res, vim.log.levels.INFO)
+  else
+    vim.notify("HTMLView · " .. res, vim.log.levels.WARN)
+  end
+end, {
+  nargs = "?",
+  bang = true,
+  complete = function(lead)
+    local engines = require("htmlview.config").search_engines
+    return vim.tbl_filter(function(item)
+      return vim.startswith(item, lead:lower())
+    end, engines)
+  end,
+  desc = "Switch HTMLView search engine (no arg toggles bing/google, ! opens picker)",
+})
+
 vim.api.nvim_create_user_command("ChromeBookmarks", function(opts)
   require("htmlview.chrome").pick(opts.bang)
 end, { bang = true, desc = "Browse Chrome bookmarks (! always opens in the source Chrome profile)" })

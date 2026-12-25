@@ -32,6 +32,15 @@ assert(received == "https://example.com/page", "open URL should prefer GUI brows
 browser.available = avail
 browser.open = open
 assert(cmds.WebSearch, ":WebSearch not registered")
+assert(cmds.SearchEngine, ":SearchEngine not registered")
+vim.cmd("SearchEngine")
+assert(require("htmlview.config").search_engine() == "google", ":SearchEngine should toggle auto/bing -> google")
+vim.cmd("SearchEngine")
+assert(require("htmlview.config").search_engine() == "bing", ":SearchEngine should toggle google -> bing")
+vim.cmd("SearchEngine ddg")
+assert(require("htmlview.config").search_engine() == "ddg", ":SearchEngine ddg failed")
+vim.cmd("SearchEngine auto")
+assert(require("htmlview.config").search_engine() == "auto", ":SearchEngine auto failed")
 assert(cmds.HtmlCookieSet, ":HtmlCookieSet not registered")
 assert(cmds.HtmlCookieList, ":HtmlCookieList not registered")
 assert(cmds.HtmlCookieClear, ":HtmlCookieClear not registered")

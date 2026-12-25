@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>云湖观景台 · HTMLView</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b24;color:#ecf5ed;font:clamp(15px,1.5vw,21px)/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+main,header,footer{width:min(88%,1100px);margin:auto}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{padding:1.5em 0;font-weight:600}
+small,footer{font:600 .73em/1.6 Consolas,monospace;letter-spacing:.12em;color:#93b2ba}
+.brand{display:flex;align-items:center;gap:.6em}
+.brand svg{width:1.55em}
+.hero{isolation:isolate;position:relative;overflow:hidden;border-radius:20px;min-height:clamp(285px,46vh,640px);
+display:flex;align-items:end;padding:clamp(22px,4vw,56px);background:#426d89}
+.scene{position:absolute;inset:0;width:100%;height:100%;z-index:-1;--sky:#367495;--warm:#ffc996;--far:#718497;--lake:#478e97;--sun:#fff0bf}
+.night .scene{--sky:#0c1e4d;--warm:#a3a3db;--far:#50517f;--lake:#315170;--sun:#e4efff}
+.night #stars{opacity:.9}
+h1{font-size:clamp(32px,5.4vw,74px);line-height:1.2;letter-spacing:.02em;margin:.18em 0 0}
+.hero small{color:#e7ffff}
+button,input{border:0;font:inherit;border-radius:10px;padding:.54em 1.05em}
+button{cursor:pointer;background:#9ce1c6;color:#0e352e;font-weight:600;white-space:nowrap}
+button:hover{background:#c0f6e2}
+#toggle{position:absolute;right:1.3em;top:1.3em;background:#102538b8;color:white;font-size:.8em;border:1px solid #ffffff52;border-radius:40px}
+#toggle:hover{background:#162536}
+section{padding:1.5em 0 1.8em;border-bottom:1px solid #30434c}
+h2{font-size:1.3em;margin:0}
+p{color:#a9c1c9;margin:.45em 0 .95em}
+input{background:#1d303c;color:white;flex:1;min-width:0;outline:1px solid #36515d}
+input:focus{outline:2px solid #9ce1c6}
+input::placeholder{color:#8ba9b4}
+#note{overflow-wrap:anywhere;color:#9ce1c6;margin-bottom:0}
+#note:empty{display:none}
+dl{margin:1em 0 0;display:grid;grid-template-columns:auto 1fr;gap:.6em 1.5em}
+dt{color:#a4e1c9;font-family:Consolas,monospace}
+dd{margin:0;color:#b8cfd6}
+footer{padding:2em 0}
+</style>
+<header><span class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#9ce1c6" stroke-width="3"><rect x="2" y="4" width="28" height="24" rx="5"/><path d="M12 4v24m5-17h8m-8 5h5"/></svg>HTMLView</span><small>NEOVIM &nbsp;/&nbsp; WEBVIEW2</small></header>
+<main>
+<div class="hero">
+<svg class="scene" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="var(--sky)"/><stop offset="1" stop-color="var(--warm)"/></linearGradient>
+<linearGradient id="water" x2="0" y2="1"><stop stop-color="var(--lake)"/><stop offset="1" stop-color="#102b39"/></linearGradient>
+<linearGradient id="shade" x2="0" y2="1"><stop stop-color="#081b29" stop-opacity="0"/><stop offset="1" stop-color="#081b29" stop-opacity=".92"/></linearGradient>
+<path id="pine" d="M0 0l-7 25 4-2-9 23 6-3-11 26 14-4v10h6V65l14 4L6 43l6 3-9-23 4 2Z"/>
+</defs>
+<path fill="url(#sky)" d="M0 0h1000v300H0z"/>
+<g id="stars" fill="white" opacity="0"></g>
+<circle fill="var(--sun)" cx="656" cy="183" r="64"/>
+<path fill="var(--far)" d="M0 200 180 100 316 221 388 183 498 252 568 214 636 247 755 174 800 195 908 108 1000 208V300H0Z"/>
+<path fill="#faeadc" opacity=".82" d="m108 155 72-55 84 75-60-35 7 16-36-29-27 19 6-13zM826 172l82-64 70 76-64-47-11 17-8-13z"/>
+<path fill="#315369" d="M0 122 80 176 155 192 215 230 310 217 440 273 494 296H0ZM1000 151 862 190 741 265 685 271 622 299H1000Z"/>
+<path fill="url(#water)" d="M0 288h1000v232H0z"/>
+<path fill="#193744" d="M0 186 191 257 380 295H0ZM1000 194 850 266 736 294 1000 297Z"/>
+<g id="ripples" stroke="var(--sun)" stroke-linecap="round"></g>
+<path fill="#102b34" d="M0 288Q170 365 310 386T575 520H0ZM1000 313 918 397 813 431 660 520H1000Z"/>
+<g id="trees" fill="#0b2731"></g>
+<path fill="url(#shade)" d="M0 295h1000v225H0z"/>
+</svg>
+<button id="toggle" type="button" aria-pressed="false">切换夜景</button>
+<div><small id="time">17:42 &nbsp; / &nbsp; SUNSET</small><h1>云湖观景台</h1></div>
+</div>
+<section>
+<h2>给这一刻写句话</h2>
+<p>按 f 显示字母，再按对应的键切换夜景。按 gi 可在这里输入中文。</p>
+<form class="row"><input aria-label="观景留言" placeholder="今天的湖面很安静……" required maxlength="120" autocomplete="off"><button>写在这里</button></form>
+<p id="note" aria-live="polite"></p>
+</section>
+<section>
+<h2>在分屏里浏览网页</h2>
+<dl>
+<dt>o / O</dt><dd>输入新网址或编辑当前网址</dd>
+<dt>hjkl · gg / G</dt><dd>滚动页面，跳到开头或末尾</dd>
+<dt>f / K</dt><dd>按提示选择链接或按钮，或打开鼠标位置的右键菜单</dd>
+<dt>/ · n / N</dt><dd>查找文字，定位下一处或上一处</dd>
+<dt>H / L · r · yy</dt><dd>后退、前进、刷新或复制网址</dd>
+<dt>gp / gm</dt><dd>播放或暂停媒体，切换播放器静音</dd>
+<dt>[v / ]v</dt><dd>快退或快进 5 秒</dd>
+<dt>i / Esc</dt><dd>把键盘交给网页，或回到 Neovim 普通模式</dd>
+<dt>q</dt><dd>在普通模式下关闭浏览器分屏</dd>
+</dl>
+</section>
+</main>
+<footer><span>HTMLVIEW.NVIM</span><span>LOCAL DEMO</span></footer>
+<script>
+const $ = id => document.getElementById(id);
+for(let i=0;i<90;i++){
+  $('stars').insertAdjacentHTML('beforeend','<circle cx="'+(i*379%998)+'" cy="'+(i*i*23%192)+'" r="'+(i%4*.4+.3)+'"/>');
+  const x = i*67%255, y=178+x*.75+(i*31%120);
+  $('trees').insertAdjacentHTML('beforeend','<use href="#pine" transform="translate('+(i%2?x:1000-x)+' '+y+') scale('+(1+i%8*.23)+')"/>');
+}
+for(let i=0;i<34;i++){
+  const x=630+(i*53%64)-i, w=10+i*31%53;
+  $('ripples').insertAdjacentHTML('beforeend','<path d="M'+x+' '+(292+i*4)+'h'+w+'" stroke-width="2" opacity="'+(.78-i*.02)+'"/>');
+}
+$('toggle').onclick=()=>{
+  const night=document.body.classList.toggle('night');
+  $('toggle').textContent=night?'切换日落':'切换夜景';
+  $('toggle').setAttribute('aria-pressed',night);
+  $('time').textContent=night?'21:16  /  MOONLIGHT':'17:42  /  SUNSET';
+};
+document.querySelector('form').onsubmit=e=>{
+  e.preventDefault();
+  $('note').textContent=document.querySelector('input').value;
+};
+</script>
+</html>

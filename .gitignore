@@ -4,5 +4,8 @@ __pycache__/
 doc/tags
 .DS_Store
 Thumbs.db
-browser/bin/
+browser/bin/*
+!browser/bin/Release/
+browser/bin/Release/*
+!browser/bin/Release/net10.0-windows/
 browser/obj/

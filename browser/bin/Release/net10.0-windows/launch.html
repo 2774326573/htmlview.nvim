@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>HTMLView</title>
+<style>body{background:#101b24;color:#b8d5cf;display:grid;place-items:center;height:90vh;font:20px system-ui}</style>
+<body>HTMLView · Chrome</body>
+<script>
+  const params = new URLSearchParams(location.hash.slice(1));
+  const id = params.get("id");
+  const url = new URL(params.get("url"));
+  if (/^[a-f0-9]{32}$/.test(id) && /^https?:$/.test(url.protocol)) {
+    document.title = "HTMLView-" + id;
+    setTimeout(() => location.replace(url.href), 1400);
+  }
+</script>
