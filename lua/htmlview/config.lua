@@ -11,9 +11,13 @@ M.defaults = {
   -- HTML extraction backend: "auto" (trafilatura -> bs4 -> stdlib), "trafilatura", "bs4", "stdlib"
   backend = "auto",
   search = {
-    -- "auto" (google -> bing), "google", "bing", "ddg", "wiki"
+    -- "auto" (GUI browser defaults to Bing; Markdown fallback tries google -> bing), "bing", "google", "ddg", "wiki"
     engine = "auto",
     limit = 10,
+  },
+  browser = {
+    -- Prefer the embedded graphical browser when available; falls back to Markdown view otherwise.
+    default = true,
   },
   -- Set to false to disable default global keymaps (e.g. when defining `keys` in lazy.nvim).
   keymaps = {

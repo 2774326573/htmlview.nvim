@@ -133,6 +133,37 @@ local function measure(s)
     end))
 end
 
+local function url_encode(text)
+  return (tostring(text or ""):gsub("([^%w%-_%.~])", function(c)
+    return string.format("%%%02X", string.byte(c))
+  end))
+end
+
+function M.exe_path()
+  return require("htmlview")._plugin_root() .. "/browser/bin/Release/net10.0-windows/HtmlView.Browser.exe"
+end
+
+function M.available()
+  local pid = (vim.env.WEZTERM_UNIX_SOCKET or ""):match("gui%-sock%-(%d+)$")
+  if vim.fn.has("win32") == 0 or not pid or not vim.env.WEZTERM_EXECUTABLE_DIR or not api.nvim_ui_send then
+    return false
+  end
+  return vim.fn.executable(M.exe_path()) == 1
+end
+
+function M.search_url(query, engine)
+  local q = url_encode(vim.trim(tostring(query or "")))
+  local eng = tostring(engine or (config.get().search and config.get().search.engine) or "auto"):lower()
+  if eng == "google" then
+    return "https://www.google.com/search?q=" .. q
+  elseif eng == "ddg" then
+    return "https://duckduckgo.com/?q=" .. q
+  elseif eng == "wiki" then
+    return "https://en.wikipedia.org/w/index.php?search=" .. q
+  end
+  return "https://www.bing.com/search?q=" .. q
+end
+
 function M.open(url, force_embedded, profile)
   if config.is_offline() then return warn("Browser disabled in offline mode") end
   local chrome = require("htmlview.chrome")
@@ -141,7 +172,7 @@ function M.open(url, force_embedded, profile)
   if vim.fn.has("win32") == 0 or not pid or not vim.env.WEZTERM_EXECUTABLE_DIR or not api.nvim_ui_send then
     return warn("The graphical prototype requires local WezTerm on Windows. Use :HtmlToMd for text.")
   end
-  local exe = require("htmlview")._plugin_root() .. "/browser/bin/Release/net10.0-windows/HtmlView.Browser.exe"
+  local exe = M.exe_path()
   if vim.fn.executable(exe) == 0 then return warn("Build the helper with dotnet build browser -c Release") end
   url = vim.trim(url or "")
   if url ~= "" and not url:match("^%a+://") and vim.fn.filereadable(url) == 1 then

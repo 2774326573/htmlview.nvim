@@ -16,6 +16,20 @@ local open, received = browser.open, nil
 browser.open = function(url) received = url end
 vim.cmd("Browser https://example.com/watch?v=123&start=30")
 assert(received == "https://example.com/watch?v=123&start=30", "URL query was expanded by Neovim")
+assert(browser.search_url("neovim tutorial") == "https://www.bing.com/search?q=neovim%20tutorial", "default GUI search should use bing")
+assert(browser.search_url("neovim tutorial", "google") == "https://www.google.com/search?q=neovim%20tutorial", "google engine override failed")
+local avail = browser.available
+browser.available = function() return true end
+received = nil
+hv.search("neovim tutorial")
+assert(received == "https://www.bing.com/search?q=neovim%20tutorial", "search should prefer GUI browser when available")
+received = nil
+hv.search("neovim tutorial", { engine = "google" })
+assert(received == "https://www.google.com/search?q=neovim%20tutorial", "search engine override should propagate to GUI browser")
+received = nil
+hv.open("https://example.com/page")
+assert(received == "https://example.com/page", "open URL should prefer GUI browser when available")
+browser.available = avail
 browser.open = open
 assert(cmds.WebSearch, ":WebSearch not registered")
 assert(cmds.HtmlCookieSet, ":HtmlCookieSet not registered")

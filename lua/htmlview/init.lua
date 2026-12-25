@@ -718,10 +718,36 @@ end
 
 ---@param target? string  HTML file path, URL, or nil/"" to convert current buffer
 ---@param opts? { raw?: boolean, reuse_buf?: integer, push_history?: boolean }
+local function use_gui(opts)
+  opts = opts or {}
+  if opts.text == true or opts.raw == true then
+    return false
+  end
+  local cfg = config.get()
+  if cfg.browser and cfg.browser.default == false then
+    return false
+  end
+  return require("htmlview.browser").available()
+end
+
 function M.open(target, opts)
   opts = opts or {}
   local raw = opts.raw == true
   target = vim.trim(tostring(target or ""))
+
+  if target ~= "" and use_gui(opts) then
+    if is_url(target) then
+      if config.is_offline() then
+        vim.notify("htmlview: 当前为离线模式，无法打开网页", vim.log.levels.WARN)
+        return
+      end
+      return require("htmlview.browser").open(target)
+    end
+    local expanded = vim.fs.normalize(vim.fn.expand(target))
+    if vim.fn.filereadable(expanded) == 1 then
+      return require("htmlview.browser").open(expanded)
+    end
+  end
 
   local entry = { kind = "page", raw = raw }
   if target == "" then
@@ -1002,6 +1028,10 @@ function M.search(query, opts)
   local cfg = config.get()
   local engine = opts.engine or (cfg.search and cfg.search.engine) or "auto"
   local limit = opts.limit or (cfg.search and cfg.search.limit) or 10
+  if use_gui(opts) then
+    local browser = require("htmlview.browser")
+    return browser.open(browser.search_url(query, engine))
+  end
   local cur_buf = vim.api.nvim_get_current_buf()
   local reuse_buf = (not opts.new_split and current_state(cur_buf)) and cur_buf or nil
 
