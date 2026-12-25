@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "HTMLView for Neovim",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "description": "Control the dedicated HTMLView split from Neovim. Use f for link hints, / to find, and gp to play or pause.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoR15pHh+nV2Sx/qeBd5fSJNHovImnuB7aXsQQH0XeUr26AX3Qx38JJKfcWLQveXnrlAuXjdabWvzNvYhzBCB3bq26NRifQFwiAAFyMaucID1AX3HTtBPkSPNmbutaKbcNXsq6aC3D4DHFONANCMFj+2F5KT/X66zD2f+7reacrX3cT8B6bsibsabMioMvFuWnIKaGdzFuiwU3h9UOHM8IJucHoy3/o2ylSFy8YNYuJqGoxLDZ8x/vKXqn+1kEwJm0T0NJnu734vozq2WqhiuaHa//ePM+F9pTJMnZ5WwbDfTV/UHOuAexG3XlH6h1+cD/w4C7nxz8m4jNbJrEzka/QIDAQAB",
+  "permissions": [
+    "nativeMessaging",
+    "scripting",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  }
+}

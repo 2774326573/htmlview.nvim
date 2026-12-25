@@ -4,3 +4,5 @@ __pycache__/
 doc/tags
 .DS_Store
 Thumbs.db
+browser/bin/
+browser/obj/

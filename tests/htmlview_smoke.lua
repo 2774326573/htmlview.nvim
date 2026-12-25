@@ -10,6 +10,13 @@ hv.setup({ keymaps = false })
 local cmds = vim.api.nvim_get_commands({})
 assert(cmds.HtmlToMd, ":HtmlToMd not registered")
 assert(cmds.ImgView, ":ImgView not registered")
+assert(cmds.Browser, ":Browser not registered")
+local browser = require("htmlview.browser")
+local open, received = browser.open, nil
+browser.open = function(url) received = url end
+vim.cmd("Browser https://example.com/watch?v=123&start=30")
+assert(received == "https://example.com/watch?v=123&start=30", "URL query was expanded by Neovim")
+browser.open = open
 assert(cmds.WebSearch, ":WebSearch not registered")
 assert(cmds.HtmlCookieSet, ":HtmlCookieSet not registered")
 assert(cmds.HtmlCookieList, ":HtmlCookieList not registered")

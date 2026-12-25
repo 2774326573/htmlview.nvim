@@ -26,6 +26,56 @@ for local HTML files, remote web pages, and web search results.
 ==============================================================================
 2. Commands                                                *htmlview-commands*
 
+                                                                    *:Browser*
+:Browser [path|url]
+    Windows WezTerm prototype. Open the local demo, a file or a web page
+    in a WebView2 child window over the right split. Requires a Release
+    build of the browser directory. Press Esc for Neovim, then q to close.
+    o/O     Open or edit the URL in Neovim. yy copies the URL.
+    hjkl    Scroll with a count. gg/G jump to the top or bottom.
+    CTRL-D/U  Scroll half a page. CTRL-F/B scroll a full page.
+    f       Follow the displayed hints. K opens the right-click menu.
+    / n N   Find, next and previous. Esc clears the search.
+    H L r   Back, forward and reload. gh opens the local demo.
+    gi i    Focus the first visible input or the page. Esc returns to Nvim.
+    gp gm   Toggle playback or mute for media in the top document.
+    [v ]v   Seek backward or forward in five-second steps.
+
+                                                                 *:Chrome*
+:Chrome[!] [url]
+    Open a dedicated Chrome app window aligned with the right split.
+    Use ! to open a regular Chrome tab. The selected Chrome profile supplies
+    the site's login state. :Browser! [url] forces private WebView2 instead.
+    Use j/k, gg/G, Ctrl-D/U and K. Press i to interact with Chrome directly,
+    Ctrl-[ to return to Neovim, or q in Normal mode to close the split.
+    Without the extension O and yy use the initial URL.
+
+                                                            *:ChromeSetup*
+:ChromeSetup[!]
+    Show extension setup instructions. Use ! to copy the directory path.
+    After building the Release helper, run ./browser/install-host.ps1
+    in PowerShell from the plugin directory. In chrome://extensions enable
+    Developer mode and load browser/extension as an unpacked extension.
+    Use the same profile as :ChromeProfile and open :Chrome again.
+    The extension requests access to HTTP(S) sites and native messaging.
+    CHROME+ indicates a connection to the dedicated tab. Use f for hints,
+    / and n/N for text search, Esc to clear, gi for the first visible input,
+    gp/gm for play and mute, [v and ]v for seeking, yy for the current URL.
+    These commands operate on the main document. For restricted pages
+    or embedded players use i to interact directly.
+    Remove the extension and run ./browser/install-host.ps1 -Uninstall
+    to unregister the current user's native host.
+
+                                                          *:ChromeProfile*
+:ChromeProfile
+    Choose a local profile for this editor session. Defaults to last used.
+
+                                                        *:ChromeBookmarks*
+:ChromeBookmarks[!]
+    Read local and account bookmarks from all Chrome profiles. Use ! to
+    always send the selection to its source profile in docked Chrome.
+    Use gb inside the browser split to open the picker.
+
                                                                    *:HtmlToMd*
 :HtmlToMd[!] [path|url]
     Convert the current buffer (if no argument), a local HTML file, or a web

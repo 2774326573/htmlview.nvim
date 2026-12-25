@@ -46,3 +46,32 @@ end, {
   nargs = "?",
   desc = "Clear saved local session cookies for a domain (or all if omitted)",
 })
+
+vim.api.nvim_create_user_command("Browser", function(opts)
+  require("htmlview.browser").open(opts.args, opts.bang)
+end, {
+  nargs = "?",
+  bang = true,
+  -- The built-in file completer expands '?' in URL query strings as a glob.
+  complete = function(lead)
+    if lead:match("^%a+://") then return {} end
+    return vim.fn.getcompletion(lead, "file")
+  end,
+  desc = "Open a WebView2 browser in a right split (Windows WezTerm)",
+})
+
+vim.api.nvim_create_user_command("Chrome", function(opts)
+  require("htmlview.chrome").current(opts.args, opts.bang)
+end, { nargs = "?", bang = true, desc = "Project Chrome in the split (! external Chrome)" })
+
+vim.api.nvim_create_user_command("ChromeSetup", function(opts)
+  require("htmlview.chrome").setup_info(opts.bang)
+end, { bang = true, desc = "Show Chrome extension setup (! copies its folder path)" })
+
+vim.api.nvim_create_user_command("ChromeProfile", function()
+  require("htmlview.chrome").select_profile()
+end, { desc = "Choose the Chrome profile for this Neovim session" })
+
+vim.api.nvim_create_user_command("ChromeBookmarks", function(opts)
+  require("htmlview.chrome").pick(opts.bang)
+end, { bang = true, desc = "Browse Chrome bookmarks (! always opens in the source Chrome profile)" })
