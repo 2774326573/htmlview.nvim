@@ -20,12 +20,15 @@ static class Program
         if (args.Length != 2) return 2;
         ApplicationConfiguration.Initialize();
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
-        var profile = Directory.CreateTempSubdirectory("htmlview-");
+        var profileDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "htmlview.nvim", "webview-profile");
+        Directory.CreateDirectory(profileDir);
         try
         {
             var terminal = Process.GetProcessById(int.Parse(args[0]));
             if (terminal.ProcessName != "wezterm-gui") throw new Exception("Expected a local WezTerm GUI");
-            using var panel = new BrowserPanel(terminal, args[1], profile.FullName);
+            using var panel = new BrowserPanel(terminal, args[1], profileDir);
             panel.Start();
             Application.Run();
             return 0;
@@ -34,15 +37,6 @@ static class Program
         {
             Report(new { error = e.Message });
             return 1;
-        }
-        finally
-        {
-            for (var i = 0; i < 20; i++)
-            {
-                try { profile.Delete(true); break; }
-                catch (IOException) { Thread.Sleep(100); }
-                catch (UnauthorizedAccessException) { Thread.Sleep(100); }
-            }
         }
     }
 }
@@ -344,7 +338,7 @@ sealed class BrowserPanel : Panel
             if (projection != null) { projection.Execute(cmd); return; }
             if ((cmd.Action == "init" || cmd.Action == "open") && !ready && web.CreationProperties == null)
             {
-                web.CreationProperties = new CoreWebView2CreationProperties { UserDataFolder = profile, IsInPrivateModeEnabled = true };
+                web.CreationProperties = new CoreWebView2CreationProperties { UserDataFolder = profile, IsInPrivateModeEnabled = false };
                 await web.EnsureCoreWebView2Async();
                 var core = web.CoreWebView2;
                 core.Settings.AreHostObjectsAllowed = false;

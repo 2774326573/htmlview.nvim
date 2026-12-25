@@ -60,6 +60,12 @@ end, {
   desc = "Open a WebView2 browser in a right split (Windows WezTerm)",
 })
 
+vim.api.nvim_create_user_command("BrowserHistory", function()
+  require("htmlview.history").pick(function(url)
+    require("htmlview.browser").open(url)
+  end)
+end, { desc = "Pick a page from persistent HTMLView browser history" })
+
 vim.api.nvim_create_user_command("Chrome", function(opts)
   require("htmlview.chrome").current(opts.args, opts.bang)
 end, { nargs = "?", bang = true, desc = "Project Chrome in the split (! external Chrome)" })

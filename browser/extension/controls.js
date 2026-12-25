@@ -82,6 +82,20 @@ function htmlviewControl({ action, value }) {
     const hit = deepElementFromPoint(x, y);
     return hit === el || el.contains(hit);
   };
+  const parentOf = el => el && (el.parentElement || (el.getRootNode && el.getRootNode().host) || null);
+  const trackerKey = Symbol.for('htmlview.nvim.pointer');
+  if (!window[trackerKey]) {
+    const state = { x: null, y: null, target: null };
+    const record = e => {
+      state.x = e.clientX;
+      state.y = e.clientY;
+      state.target = e.target;
+    };
+    window.addEventListener('pointermove', record, { passive: true, capture: true });
+    window.addEventListener('pointerdown', record, { passive: true, capture: true });
+    window.addEventListener('wheel', record, { passive: true, capture: true });
+    window[trackerKey] = state;
+  }
 
   if (action === 'media') {
     const elements = [...document.querySelectorAll('video,audio')];
@@ -98,30 +112,127 @@ function htmlviewControl({ action, value }) {
       return { mediaTime: media.currentTime, paused: media.paused, muted: media.muted };
     })();
   }
-  if (action === 'scroll') {
-    // Prefer the main document, then a scrolling panel on app-style pages.
-    let target = document.scrollingElement;
-    if (!target) return {};
-    if (target.scrollHeight <= target.clientHeight + 1) {
-      for (let el = document.elementFromPoint(innerWidth / 2, innerHeight / 2); el; el = el.parentElement) {
-        if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) {
-          target = el;
-          break;
-        }
-      }
+  const scrollTargetKey = Symbol.for('htmlview.nvim.scrollTarget');
+  const rootScroller = document.scrollingElement || document.documentElement;
+  const canScroll = (el, isHoriz) => {
+    if (!el || el.nodeType !== 1) return false;
+    const cs = getComputedStyle(el);
+    if (isHoriz) return el.scrollWidth > el.clientWidth + 1 && /(auto|scroll|overlay)/.test(cs.overflowX);
+    return el.scrollHeight > el.clientHeight + 1 && /(auto|scroll|overlay)/.test(cs.overflowY);
+  };
+  const flashScrollTarget = el => {
+    if (!el || el === rootScroller || el === document.body || el === document.documentElement) return;
+    const prev = el.style.outline;
+    el.style.outline = '2px solid #58c4ff';
+    setTimeout(() => { if (el.isConnected) el.style.outline = prev; }, 450);
+  };
+
+  if (action === 'resetScroll') {
+    clear();
+    delete window[scrollTargetKey];
+    return { hints: 0 };
+  }
+  if (action === 'scrollTargets') {
+    clear();
+    const list = [];
+    const seen = new Set();
+    const addTarget = (el, isGlobal) => {
+      if (!el || seen.has(el)) return;
+      seen.add(el);
+      list.push({ el, isGlobal });
+    };
+    if (rootScroller) addTarget(rootScroller, true);
+    for (const el of queryAllDeep('*')) {
+      if (el === document.body || el === document.documentElement || el === rootScroller) continue;
+      if (!canScroll(el, false) && !canScroll(el, true)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 60 || r.height < 60 || r.bottom <= 0 || r.top >= innerHeight || r.left >= innerWidth || r.right <= 0) continue;
+      addTarget(el, false);
     }
+    const targets = list.slice(0, value.length ** 2);
+    const layer = document.createElement('div');
+    layer.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
+    const shadow = layer.attachShadow({ mode: 'closed' });
+    const items = new Map();
+    targets.forEach(({ el, isGlobal }, i) => {
+      const label = targets.length <= value.length ? value[i] : value[Math.floor(i / value.length)] + value[i % value.length];
+      const r = isGlobal ? { left: 10, top: 10 } : el.getBoundingClientRect();
+      const active = isGlobal ? !window[scrollTargetKey] : window[scrollTargetKey] === el;
+      const badge = document.createElement('span');
+      const dir = (canScroll(el, false) ? '↕' : '') + (canScroll(el, true) ? '↔' : '');
+      const tag = isGlobal ? '全局' : '局部';
+      badge.textContent = `${label.toUpperCase()} ${tag}${dir}${active ? ' ✓' : ''}`;
+      badge.style.cssText = 'position:absolute;background:#58c4ff;color:#0d1a26;border:1px solid #164e70;border-radius:4px;padding:1px 6px;font: bold 14px/19px monospace;box-shadow:0 1px 4px #0007';
+      badge.style.left = Math.min(innerWidth - 96, Math.max(0, r.left + 4)) + 'px';
+      badge.style.top = Math.min(innerHeight - 26, Math.max(0, r.top + 4)) + 'px';
+      shadow.append(badge);
+      items.set(label, { el, badge, isGlobal });
+    });
+    if (items.size) {
+      document.documentElement.append(layer);
+      window[key] = { layer, items };
+    }
+    return { hints: items.size };
+  }
+  if (action === 'pickScroll') {
+    const entry = clear()?.items.get(value);
+    if (!entry) return { hints: 0, missing: true };
+    if (entry.isGlobal) {
+      delete window[scrollTargetKey];
+    } else {
+      window[scrollTargetKey] = entry.el;
+      flashScrollTarget(entry.el);
+    }
+    return { hints: 0 };
+  }
+  if (action === 'scroll') {
     const { x, y, pages, edge } = value;
+    const locked = window[scrollTargetKey];
+    const target = (locked && locked.isConnected) ? locked : rootScroller;
+    if (!target) return {};
     const top = edge === 'top' ? 0 : edge === 'bottom' ? target.scrollHeight
       : target.scrollTop + y + pages * target.clientHeight;
-    target.scrollTo({ top, left: target.scrollLeft + x, behavior: 'instant' });
+    const left = target.scrollLeft + x;
+    target.scrollTo({ top, left, behavior: 'instant' });
     return { scrollY: target.scrollTop, scrollX: target.scrollLeft };
   }
 
   if (action === 'hints') {
     clear();
-    const elements = queryAllDeep('a[href],button,input,textarea,select,summary,[role=button],[role=link],[contenteditable=true],[onclick]')
-      .filter(el => !el.matches(':disabled,[aria-disabled=true]') && visible(el))
-      .slice(0, value.length ** 2);
+    const interactiveSel = [
+      'a[href]', 'button', 'input', 'textarea', 'select', 'summary',
+      '[role=button]', '[role=link]', '[role=tab]', '[role=menuitem]',
+      '[role=slider]', '[role=switch]', '[role=checkbox]', '[role=option]',
+      '[contenteditable=true]', '[onclick]', '[tabindex]:not([tabindex="-1"])',
+      // Common video player controls (Bilibili, YouTube, generic HTML5 players).
+      '.bpx-player-ctrl-btn', '.bpx-player-ctrl-item', '.bpx-player-ctrl-setting-menu-item',
+      '.ytp-button', '.ytp-menuitem', '[class*="ctrl-btn"]', '[class*="control-btn"]',
+    ].join(',');
+    const picked = new Set();
+    const candidates = [];
+    const addCandidate = el => {
+      if (picked.has(el) || el.matches(':disabled,[aria-disabled=true]') || !visible(el)) return;
+      picked.add(el);
+      candidates.push(el);
+    };
+    for (const el of queryAllDeep(interactiveSel)) addCandidate(el);
+    // Support SPA clickable cards/items (Vue/React @click/onClick with cursor: pointer).
+    const scanPointer = (root = document) => {
+      for (const el of root.querySelectorAll('*')) {
+        if (el.shadowRoot) scanPointer(el.shadowRoot);
+        if (picked.has(el) || el.matches('html,body,script,style,noscript,template,svg,path')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 12 || r.height < 12 || r.bottom <= 0 || r.top >= innerHeight || r.left >= innerWidth || r.right <= 0) continue;
+        if (r.width > innerWidth * 0.9 && r.height > innerHeight * 0.9) continue;
+        if (getComputedStyle(el).cursor !== 'pointer') continue;
+        const parent = el.parentElement;
+        if (parent && getComputedStyle(parent).cursor === 'pointer') continue;
+        if (el.querySelector(interactiveSel)) continue;
+        addCandidate(el);
+      }
+    };
+    scanPointer(document);
+    const elements = candidates.slice(0, value.length ** 2);
     const layer = document.createElement('div');
     layer.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
     const shadow = layer.attachShadow({mode:'closed'});

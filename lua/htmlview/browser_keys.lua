@@ -181,7 +181,12 @@ function M.attach(s, send, navigate, close)
   map("q", "close", close)
   map("o", "open URL", function() open(false) end)
   map("O", "edit URL", function() open(true) end)
-  map("gh", "home", function() navigate("") end)
+  map("gh", "home", function() navigate(require("htmlview.browser").home_url()) end)
+  map("gH", "history", function()
+    require("htmlview.history").pick(function(url)
+      if s.chrome then require("htmlview.chrome").open(url, s.chrome) else navigate(url) end
+    end)
+  end)
   map("gx", "open in Chrome", function() require("htmlview.chrome").current() end)
   map("?", "show help", function()
     local eng = require("htmlview.config").search_engine()
@@ -193,6 +198,7 @@ function M.attach(s, send, navigate, close)
       "  <C-d> / <C-u>     向下 / 向上半页",
       "  <C-f> / <C-b>     向下 / 向上整页",
       "  gg / G            回到顶部 / 滚动到底部",
+      "  gz / gZ           选择滚动容器（全局/局部） / 重置为全局滚动",
       "  H / L             后退 / 前进",
       "  r                 刷新页面",
       "  gh                返回默认主页",
@@ -212,7 +218,7 @@ function M.attach(s, send, navigate, close)
       "  gp / gm           播放暂停 / 静音切换",
       "  [v / ]v           后退 / 快进 5 秒（支持计数）",
       "  gs                切换搜索引擎 bing <-> google（当前: " .. eng .. "）",
-      "  gb / gx           Chrome 书签 / 在 Chrome 打开当前页",
+      "  gb / gH / gx      Chrome 书签 / 浏览历史 / 在 Chrome 打开",
       "",
       "  [窗口与退出]",
       "  <C-w>H / <C-w>L   将浏览器移到左侧 / 右侧",
@@ -287,9 +293,9 @@ function M.attach(s, send, navigate, close)
     bar()
   end)
 
-  map("f", "follow hint", function()
+  local function pick_overlay(scan_action, pick_action, empty_msg)
     if s.chrome and not s.extension then return vim.notify("Chrome 扩展尚未连接，请运行 :ChromeSetup 查看安装说明") end
-    local request = send("hints", alphabet)
+    local request = send(scan_action, alphabet)
     if not request then return end
     local state
     local ok = vim.wait(1500, function()
@@ -299,7 +305,7 @@ function M.attach(s, send, navigate, close)
     end, 10)
     if not current() or not ok or not state.hints or state.hints == 0 then
       send("cancel")
-      if current() then vim.notify("HTMLView · 当前视口没有可选元素") end
+      if current() then vim.notify("HTMLView · " .. empty_msg) end
       return
     end
     local labels = hints._generate_labels(state.hints)
@@ -323,7 +329,20 @@ function M.attach(s, send, navigate, close)
     end
     s.prefix = nil
     bar()
-    send(picked and "pick" or "cancel", picked)
+    send(picked and pick_action or "cancel", picked)
+  end
+
+  map("f", "follow hint", function()
+    pick_overlay("hints", "pick", "当前视口没有可选元素")
+  end)
+
+  map("gz", "select scroll target", function()
+    pick_overlay("scrollTargets", "pickScroll", "当前页面没有可滚动容器")
+  end)
+
+  map("gZ", "reset scroll to global", function()
+    send("resetScroll")
+    vim.notify("HTMLView · 已切换为全局主页面滚动", vim.log.levels.INFO)
   end)
 end
 
