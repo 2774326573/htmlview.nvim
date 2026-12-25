@@ -4,6 +4,10 @@ A lightweight, **Vimium-style Markdown web browser & HTML reader** inside Neovim
 
 Works out of the box with `render-markdown.nvim`.
 
+![Neovim with Lua code on the left and the HTMLView WebView2 demo with yellow letter hints on the right](doc/images/htmlview-neovim-split.png)
+
+*In WezTerm on Windows, run `:Browser` to open the demo and press `f` to show hints for links, buttons and inputs.*
+
 ## Features
 
 - **Vimium-style browsing**:
