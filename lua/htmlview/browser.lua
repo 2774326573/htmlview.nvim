@@ -30,6 +30,13 @@ local function close(s)
     vim.o.title = s.title_enabled
   end
   vim.schedule(function()
+    if api.nvim_win_is_valid(s.win) and api.nvim_win_get_buf(s.win) == s.buf then
+      pcall(function() vim.wo[s.win].winbar = "" end)
+      local tab = api.nvim_win_get_tabpage(s.win)
+      if #api.nvim_tabpage_list_wins(tab) > 1 then
+        pcall(api.nvim_win_close, s.win, true)
+      end
+    end
     if api.nvim_buf_is_valid(s.buf) then
       pcall(api.nvim_buf_delete, s.buf, { force = true })
     end
