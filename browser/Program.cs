@@ -70,6 +70,7 @@ sealed class BrowserPanel : Panel
     Layout layout = new(0, 0, 0, 0, false);
     string? pendingNavigation;
     bool ready, webFocused;
+    long lastEscTick;
     ChromeCast? projection;
     (CoreWebView2ContextMenuRequestedEventArgs Args, CoreWebView2Deferral Deferral)? pendingMenu;
     static readonly string Home = new Uri(Path.Combine(AppContext.BaseDirectory, "demo.html")).AbsoluteUri;
@@ -110,7 +111,23 @@ sealed class BrowserPanel : Panel
         web.KeyDown += (_, e) =>
         {
             bool address = e.Control && e.KeyCode == Keys.L;
-            if (address || e.KeyCode == Keys.Escape || (e.Control && e.KeyCode == Keys.OemOpenBrackets))
+            if (e.KeyCode == Keys.Escape)
+            {
+                long now = Environment.TickCount64;
+                if (lastEscTick != 0 && now - lastEscTick <= 400)
+                {
+                    lastEscTick = 0;
+                    e.Handled = true;
+                    BeginInvoke(ReturnToEditor);
+                }
+                else
+                {
+                    lastEscTick = now;
+                }
+                return;
+            }
+            lastEscTick = 0;
+            if (address || (e.Control && e.KeyCode == Keys.OemOpenBrackets))
             {
                 e.Handled = true;
                 BeginInvoke(() =>

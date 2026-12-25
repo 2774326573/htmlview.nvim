@@ -15,7 +15,7 @@ function M.attach(s, send, navigate, close)
   local function bar()
     if not api.nvim_win_is_valid(s.win) then return end
     local state = vim.b[s.buf].htmlview_browser or {}
-    local mode = state.webFocused and "INPUT · Esc" or "NORMAL"
+    local mode = state.webFocused and "INPUT · Esc×2" or "NORMAL"
     local prompt = "f 链接  K 右键  o 地址  / 搜索  q 关闭"
     if s.chrome then
       mode = (state.extension and "CHROME+ · " or "CHROME · ") .. s.chrome
