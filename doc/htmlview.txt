@@ -28,18 +28,29 @@ for local HTML files, remote web pages, and web search results.
 
                                                                     *:Browser*
 :Browser [path|url]
-    Windows WezTerm prototype. Open the local demo, a file or a web page
-    in a WebView2 child window over the right split. Requires a Release
-    build of the browser directory. Press Esc for Neovim, then q to close.
+    Windows WezTerm prototype. Open `browser.home` (or the local demo), a file
+    or a web page in a WebView2 child window over the right split. Login state
+    persists under `%LOCALAPPDATA%\htmlview.nvim\webview-profile`. Closing with
+    `q` hides the warm instance so reopening is near-instant; exiting Neovim
+    stops it. Press Esc twice for Neovim, then q to hide.
     o/O     Open or edit the URL in Neovim. yy copies the URL.
     hjkl    Scroll with a count. gg/G jump to the top or bottom.
+    gz/gZ   Visually pick a global or local scroll container / reset to global.
     CTRL-D/U  Scroll half a page. CTRL-F/B scroll a full page.
-    f       Follow the displayed hints. K opens the right-click menu.
+    f       Follow the displayed hints (supports pointer cards and controls).
+    K       Open the right-click menu.
     / n N   Find, next and previous. Esc clears the search.
-    H L r   Back, forward and reload. gh opens the local demo.
-    gi i    Focus the first visible input or the page. Esc returns to Nvim.
+    H L r   Back, forward and reload. gh opens `browser.home` (or local demo).
+    gH gb   Pick from persistent browsing history / Chrome bookmarks.
+    gi i    Focus the first visible input or the page. Esc twice returns.
     gp gm   Toggle playback or mute for media in the top document.
     [v ]v   Seek backward or forward in five-second steps.
+    ?       Show the interactive keymap help popup.
+
+                                                             *:BrowserHistory*
+:BrowserHistory
+    Pick a previously visited page from persistent browser history stored at
+    `stdpath("data")/htmlview/browser_history.json` (up to 100 entries).
 
                                                                  *:Chrome*
 :Chrome[!] [url]
