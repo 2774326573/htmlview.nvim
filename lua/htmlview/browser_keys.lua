@@ -179,6 +179,8 @@ function M.attach(s, send, navigate, close)
   map("[v", "seek back", function() send("media", -5 * vim.v.count1) end)
   map("]v", "seek ahead", function() send("media", 5 * vim.v.count1) end)
   map("q", "close", close)
+  map("<M-h>", "move left", function() vim.cmd("wincmd H") end)
+  map("<M-l>", "move right", function() vim.cmd("wincmd L") end)
   map("o", "open URL", function() open(false) end)
   map("O", "edit URL", function() open(true) end)
   map("gh", "home", function() navigate(require("htmlview.browser").home_url()) end)
@@ -221,7 +223,7 @@ function M.attach(s, send, navigate, close)
       "  gb / gH / gx      Chrome 书签 / 浏览历史 / 在 Chrome 打开",
       "",
       "  [窗口与退出]",
-      "  <C-w>H / <C-w>L   将浏览器移到左侧 / 右侧",
+      "  <M-h> / <M-l>     将浏览器移到左侧 / 右侧（同 <C-w>H / <C-w>L）",
       "  ?                 显示 / 关闭本帮助",
       "  q                 关闭浏览器并清理分屏窗口",
     }

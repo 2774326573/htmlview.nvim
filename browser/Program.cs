@@ -413,7 +413,7 @@ sealed class BrowserPanel : Panel
                         : null;
                     CompleteMenu(pickId);
                     break;
-                case "media": case "scroll": case "input": case "hints": case "pick": case "prefix": case "cancel":
+                case "media": case "scroll": case "scrollTargets": case "pickScroll": case "resetScroll": case "input": case "hints": case "pick": case "prefix": case "cancel":
                     await PageCommand(cmd);
                     break;
                 case "focus":

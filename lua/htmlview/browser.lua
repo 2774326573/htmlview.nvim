@@ -227,6 +227,14 @@ function M.home_url()
   return "htmlview://home"
 end
 
+function M.toggle()
+  if session then
+    close(session)
+  else
+    M.open()
+  end
+end
+
 function M.open(url, force_embedded, profile)
   if config.is_offline() then return warn("Browser disabled in offline mode") end
   local chrome = require("htmlview.chrome")
