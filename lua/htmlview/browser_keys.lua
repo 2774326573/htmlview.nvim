@@ -77,7 +77,8 @@ function M.attach(s, send, navigate, close)
       local lines = {}
       local max_w = #top.title + 8
       for _, item in ipairs(top.items) do
-        local suffix = (item.children and #item.children > 0) and "  ▸" or ""
+        local has_children = type(item.children) == "table" and #item.children > 0
+        local suffix = has_children and "  ▸" or ""
         local prefix = item.enabled == false and "× " or "  "
         local line = prefix .. (item.label or "") .. suffix
         lines[#lines + 1] = line
@@ -127,7 +128,7 @@ function M.attach(s, send, navigate, close)
       local top = stack[#stack]
       local item = top.items[top.row]
       if not item or item.enabled == false then return end
-      if item.children and #item.children > 0 then
+      if type(item.children) == "table" and #item.children > 0 then
         stack[#stack + 1] = { items = item.children, title = item.label or "Submenu", row = 1 }
         render()
         return
