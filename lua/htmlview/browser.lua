@@ -316,7 +316,7 @@ function M.open(url, force_embedded, profile)
     callback = function(ev)
       vim.schedule(function()
         if not active(s) or not s.pane then return end
-        if ev.event == "VimResized" or ev.event == "FocusGained" then measure(s) else position(s) end
+        if ev.event == "VimResized" or ev.event == "FocusGained" or ev.event == "TabEnter" then measure(s) else position(s) end
       end)
     end,
   })

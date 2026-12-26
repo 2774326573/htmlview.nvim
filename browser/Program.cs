@@ -64,6 +64,8 @@ sealed class BrowserPanel : Panel
     Layout layout = new(0, 0, 0, 0, false);
     string? pendingNavigation;
     bool ready, webFocused;
+    double? manualZoom;
+    double currentZoom = 1.0;
     long lastEscTick;
     ChromeCast? projection;
     (CoreWebView2ContextMenuRequestedEventArgs Args, CoreWebView2Deferral Deferral)? pendingMenu;
@@ -239,15 +241,16 @@ sealed class BrowserPanel : Panel
         var argument = JsonSerializer.Serialize(new { action = cmd.Action, value = cmd.Value });
         string expression = $"({ControlsScript})({argument})";
         string result;
-        if (cmd.Action == "media")
+        if (cmd.Action is "media" or "cursor")
         {
-            // Treat an explicit editor keypress as the user's play/pause gesture.
+            // Treat an explicit editor keypress as the user's gesture (media playback / clipboard copy).
             var request = new { expression, userGesture = true, returnByValue = true, awaitPromise = true };
             using var reply = JsonDocument.Parse(await web.CoreWebView2.CallDevToolsProtocolMethodAsync(
                 "Runtime.evaluate", JsonSerializer.Serialize(request)));
             if (!reply.RootElement.GetProperty("result").TryGetProperty("value", out var value))
             {
-                Program.Report(new { warning = "Media command unavailable on this page" });
+                if (cmd.Action == "media")
+                    Program.Report(new { warning = "Media command unavailable on this page" });
                 return;
             }
             result = value.GetRawText();
@@ -259,7 +262,7 @@ sealed class BrowserPanel : Panel
         if (root.TryGetProperty("editing", out var edit) && edit.ValueKind == JsonValueKind.True) web.Focus();
         // Whitelist fields so a web page cannot emit UI commands through the host protocol.
         var data = new Dictionary<string, object?> { ["response"] = cmd.Request };
-        foreach (var key in new[] { "scrollX", "scrollY", "hints", "mediaTime" })
+        foreach (var key in new[] { "scrollX", "scrollY", "hints", "mediaTime", "copied" })
             if (root.TryGetProperty(key, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetDouble(out var number))
                 data[key] = number;
         foreach (var key in new[] { "paused", "muted" })
@@ -308,6 +311,30 @@ sealed class BrowserPanel : Panel
         timer.Start();
     }
 
+    void ApplyZoom()
+    {
+        if (!ready || web.CoreWebView2 == null) return;
+        double zoom;
+        if (manualZoom is double m)
+        {
+            zoom = Math.Clamp(m, 0.5, 2.5);
+        }
+        else
+        {
+            double scale = DeviceDpi > 0 ? DeviceDpi / 96.0 : 1.0;
+            double logicalWidth = ClientSize.Width / scale;
+            zoom = logicalWidth > 0 && logicalWidth < 1100
+                ? Math.Clamp(logicalWidth / 1100.0, 0.7, 1.0)
+                : 1.0;
+        }
+        if (Math.Abs(web.ZoomFactor - zoom) > 0.01)
+        {
+            web.ZoomFactor = zoom;
+            currentZoom = zoom;
+            Program.Report(new { zoom = Math.Round(zoom, 2) });
+        }
+    }
+
     async void Execute(Command cmd)
     {
         try
@@ -316,6 +343,12 @@ sealed class BrowserPanel : Panel
             {
                 layout = b;
                 Bounds = new Rectangle(b.X, b.Y, b.W, b.H);
+                PerformLayout();
+                if (projection == null)
+                {
+                    web.Bounds = ClientRectangle;
+                    ApplyZoom();
+                }
                 SyncVisibility();
                 if (projection != null) Program.Report(new { bounds = layout, visible = layout.Show });
                 else Program.Report(new { attached = GetParent(Handle) == parent, visible = IsWindowVisible(Handle), shown = IsWindowVisible(web.Handle), bounds = layout });
@@ -385,6 +418,7 @@ sealed class BrowserPanel : Panel
                         viewWidth = web.Width, viewHeight = web.Height, shown = IsWindowVisible(web.Handle) });
                 };
                 ready = true;
+                ApplyZoom();
                 Navigate(pendingNavigation ?? cmd.Url ?? "");
                 pendingNavigation = null;
                 return;
@@ -413,8 +447,20 @@ sealed class BrowserPanel : Panel
                         : null;
                     CompleteMenu(pickId);
                     break;
-                case "media": case "scroll": case "scrollTargets": case "pickScroll": case "resetScroll": case "input": case "hints": case "pick": case "prefix": case "cancel":
+                case "media": case "scroll": case "scrollTargets": case "pickScroll": case "resetScroll": case "cursor": case "input": case "hints": case "pick": case "prefix": case "cancel":
                     await PageCommand(cmd);
+                    break;
+                case "zoom":
+                    if (cmd.Value is { ValueKind: JsonValueKind.String } s && s.GetString() == "reset")
+                    {
+                        manualZoom = null;
+                    }
+                    else if (cmd.Value is { ValueKind: JsonValueKind.Number } n && n.TryGetDouble(out var delta))
+                    {
+                        double baseZoom = manualZoom ?? currentZoom;
+                        manualZoom = Math.Clamp(Math.Round(baseZoom + delta, 2), 0.5, 2.5);
+                    }
+                    ApplyZoom();
                     break;
                 case "focus":
                     web.Focus();

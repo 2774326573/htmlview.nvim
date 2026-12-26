@@ -268,5 +268,148 @@ function htmlviewControl({ action, value }) {
     else el.click();
     return { hints: 0, editing, title: document.title };
   }
+  if (action === 'cursor') {
+    const ckey = Symbol.for('htmlview.nvim.cursor');
+    const op = value && value.op;
+    if (op === 'hide') {
+      const old = window[ckey];
+      if (old) {
+        old.layer.remove();
+        delete window[ckey];
+      }
+      window.getSelection()?.removeAllRanges();
+      return {};
+    }
+    const ensureCursor = () => {
+      let st = window[ckey];
+      if (st && st.layer.isConnected) return st;
+      const layer = document.createElement('div');
+      layer.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
+      const shadow = layer.attachShadow({ mode: 'closed' });
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;display:none;pointer-events:none;border:2px solid #ff9e2c;background:rgba(255,158,44,0.12);border-radius:4px;box-sizing:border-box';
+      const dot = document.createElement('div');
+      dot.style.cssText = 'position:fixed;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:rgba(255,158,44,0.85);border:2px solid #17202d;box-shadow:0 0 0 2px rgba(255,255,255,0.85),0 2px 6px rgba(0,0,0,0.45);box-sizing:border-box';
+      const pin = document.createElement('div');
+      pin.style.cssText = 'position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#17202d';
+      dot.append(pin);
+      shadow.append(box, dot);
+      document.documentElement.append(layer);
+      st = { x: Math.round(innerWidth / 2), y: Math.round(innerHeight / 2), layer, dot, box, anchor: null };
+      dot.style.left = st.x + 'px';
+      dot.style.top = st.y + 'px';
+      window[ckey] = st;
+      return st;
+    };
+    const caretAt = (x, y) => {
+      if (document.caretRangeFromPoint) {
+        const r = document.caretRangeFromPoint(x, y);
+        if (r && r.startContainer) return { node: r.startContainer, offset: r.startOffset };
+      }
+      if (document.caretPositionFromPoint) {
+        const p = document.caretPositionFromPoint(x, y);
+        if (p && p.offsetNode) return { node: p.offsetNode, offset: p.offset };
+      }
+      return null;
+    };
+    const setCursorVisual = (st, visual) => {
+      st.dot.style.background = visual ? 'rgba(97,175,239,0.9)' : 'rgba(255,158,44,0.85)';
+      if (visual) st.box.style.display = 'none';
+    };
+    const findClickable = el => {
+      if (!el || el === document.body || el === document.documentElement) return null;
+      return el.closest('a[href],button,input,textarea,select,summary,[role=button],[role=link],[contenteditable=true],[onclick]') || el;
+    };
+    if (op === 'show') {
+      const st = ensureCursor();
+      setCursorVisual(st, false);
+      return { cursorX: st.x, cursorY: st.y };
+    }
+    if (op === 'select_start') {
+      const st = ensureCursor();
+      st.anchor = caretAt(st.x, st.y);
+      setCursorVisual(st, true);
+      window.getSelection()?.removeAllRanges();
+      return { cursorX: st.x, cursorY: st.y };
+    }
+    if (op === 'select_clear') {
+      const st = window[ckey];
+      if (st) {
+        st.anchor = null;
+        setCursorVisual(st, false);
+      }
+      window.getSelection()?.removeAllRanges();
+      return {};
+    }
+    if (op === 'yank') {
+      const sel = window.getSelection();
+      const text = sel ? sel.toString() : '';
+      const st = window[ckey];
+      if (st) {
+        st.anchor = null;
+        setCursorVisual(st, false);
+      }
+      if (!text) return { copied: 0, missing: true };
+      return (async () => {
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch {}
+        if (!ok && navigator.clipboard?.writeText) {
+          try { await navigator.clipboard.writeText(text); ok = true; } catch {}
+        }
+        sel?.removeAllRanges();
+        return { copied: ok ? text.length : 0 };
+      })();
+    }
+    if (op === 'move') {
+      const st = ensureCursor();
+      let nx = st.x + (Number(value.dx) || 0);
+      let ny = st.y + (Number(value.dy) || 0);
+      const pad = 28;
+      let sx = 0, sy = 0;
+      if (ny > innerHeight - pad) { sy = ny - (innerHeight - pad); ny = innerHeight - pad; }
+      else if (ny < pad) { sy = ny - pad; ny = pad; }
+      if (nx > innerWidth - pad) { sx = nx - (innerWidth - pad); nx = innerWidth - pad; }
+      else if (nx < pad) { sx = nx - pad; nx = pad; }
+      if (sx || sy) window.scrollBy({ left: sx, top: sy, behavior: 'instant' });
+      st.x = Math.min(Math.max(nx, 8), Math.max(8, innerWidth - 8));
+      st.y = Math.min(Math.max(ny, 8), Math.max(8, innerHeight - 8));
+      st.dot.style.left = st.x + 'px';
+      st.dot.style.top = st.y + 'px';
+      if (value.select && st.anchor) {
+        setCursorVisual(st, true);
+        const end = caretAt(st.x, st.y);
+        const sel = window.getSelection();
+        if (end && sel) {
+          try { sel.setBaseAndExtent(st.anchor.node, st.anchor.offset, end.node, end.offset); } catch {}
+        }
+      } else {
+        setCursorVisual(st, false);
+        const hit = findClickable(deepElementFromPoint(st.x, st.y));
+        if (hit && hit.matches && hit.matches('a[href],button,input,textarea,select,summary,[role=button],[role=link],[contenteditable=true],[onclick]')) {
+          const r = hit.getBoundingClientRect();
+          st.box.style.display = 'block';
+          st.box.style.left = r.left + 'px';
+          st.box.style.top = r.top + 'px';
+          st.box.style.width = r.width + 'px';
+          st.box.style.height = r.height + 'px';
+        } else {
+          st.box.style.display = 'none';
+        }
+      }
+      return { cursorX: st.x, cursorY: st.y };
+    }
+    if (op === 'click') {
+      const st = window[ckey];
+      if (!st || !st.layer.isConnected) return { missing: true };
+      const raw = deepElementFromPoint(st.x, st.y);
+      const el = findClickable(raw);
+      if (!el) return { missing: true };
+      const editing = el.matches ? el.matches(editor) : false;
+      if (editing) el.focus();
+      else el.click();
+      return { editing, title: document.title };
+    }
+    return {};
+  }
   return {};
 }

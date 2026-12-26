@@ -24,6 +24,12 @@ function M.attach(s, send, navigate, close)
     elseif state.audioPlaying then mode = mode .. " · AUDIO" end
     if s.prefix then
       prompt = "选择 " .. s.prefix:upper() .. "  Esc 取消"
+    elseif s.cursor_mode == "visual" then
+      mode = "VISUAL"
+      prompt = "hjkl/方向键 扩选  y/<CR> 拷贝  v/Esc 取消"
+    elseif s.cursor_mode == "cursor" then
+      mode = "CURSOR"
+      prompt = "hjkl/方向键 移动  <CR> 点击  v 可视  c/Esc 退出"
     elseif s.search then
       local count = state.matches or 0
       local index = count > 0 and math.max(state.match or 0, 0) or 0
@@ -166,6 +172,13 @@ function M.attach(s, send, navigate, close)
     if event.extension ~= nil then s.extension = event.extension end
     if event.promptAddress and current() then vim.schedule(function() if current() then open(true) end end) end
     if event.menu then vim.schedule(function() open_menu(event.menu) end) end
+    if event.copied ~= nil then
+      if event.copied > 0 then
+        vim.notify(("HTMLView · 已复制 %d 个字符"):format(event.copied), vim.log.levels.INFO)
+      else
+        vim.notify("HTMLView · 未选中可复制文本", vim.log.levels.WARN)
+      end
+    end
     if event.extension ~= nil or event.chromeTitle or event.url or event.matches or event.webFocused ~= nil or event.audioPlaying ~= nil then bar() end
   end
   bar()
@@ -179,8 +192,56 @@ function M.attach(s, send, navigate, close)
   map("[v", "seek back", function() send("media", -5 * vim.v.count1) end)
   map("]v", "seek ahead", function() send("media", 5 * vim.v.count1) end)
   map("q", "close", close)
-  map("<M-h>", "move left", function() vim.cmd("wincmd H") end)
-  map("<M-l>", "move right", function() vim.cmd("wincmd L") end)
+  map("<", "move left", function() vim.cmd("wincmd H") end)
+  map(">", "move right", function() vim.cmd("wincmd L") end)
+  map("+", "zoom in", function() send("zoom", 0.1) end)
+  map("=", "zoom in", function() send("zoom", 0.1) end)
+  map("-", "zoom out", function() send("zoom", -0.1) end)
+  map("0", "zoom auto/reset", function() send("zoom", "reset") end)
+  local function move_cursor(dx, dy)
+    local n = vim.v.count1
+    send("cursor", { op = "move", dx = dx * n, dy = dy * n, select = s.cursor_mode == "visual" })
+  end
+  map("<Left>", "cursor left", function() move_cursor(-36, 0) end)
+  map("<Right>", "cursor right", function() move_cursor(36, 0) end)
+  map("<Up>", "cursor up", function() move_cursor(0, -36) end)
+  map("<Down>", "cursor down", function() move_cursor(0, 36) end)
+  map("c", "toggle cursor mode", function()
+    if s.cursor_mode then
+      s.cursor_mode = nil
+      send("cursor", { op = "hide" })
+    else
+      s.cursor_mode = "cursor"
+      send("cursor", { op = "show" })
+    end
+    bar()
+  end)
+  map("v", "toggle visual selection", function()
+    if s.cursor_mode == "visual" then
+      s.cursor_mode = "cursor"
+      send("cursor", { op = "select_clear" })
+    else
+      s.cursor_mode = "visual"
+      send("cursor", { op = "select_start" })
+    end
+    bar()
+  end)
+  map("y", "yank visual selection", function()
+    if s.cursor_mode == "visual" then
+      s.cursor_mode = "cursor"
+      send("cursor", { op = "yank" })
+      bar()
+    end
+  end)
+  map("<CR>", "cursor click or yank", function()
+    if s.cursor_mode == "visual" then
+      s.cursor_mode = "cursor"
+      send("cursor", { op = "yank" })
+      bar()
+    else
+      send("cursor", { op = "click" })
+    end
+  end)
   map("o", "open URL", function() open(false) end)
   map("O", "edit URL", function() open(true) end)
   map("gh", "home", function() navigate(require("htmlview.browser").home_url()) end)
@@ -223,7 +284,11 @@ function M.attach(s, send, navigate, close)
       "  gb / gH / gx      Chrome 书签 / 浏览历史 / 在 Chrome 打开",
       "",
       "  [窗口与退出]",
-      "  <M-h> / <M-l>     将浏览器移到左侧 / 右侧（同 <C-w>H / <C-w>L）",
+      "  c                 开启/退出光标模式（hjkl 移动，无方向键也能用）",
+      "  v                 进入/退出可视选择模式（y/<CR> 拷贝到系统剪贴板）",
+      "  ↑ / ↓ / ← / →     移动虚拟光标（支持数字前缀加速），<CR> 点击光标位置",
+      "  < / >             将浏览器移到左侧 / 右侧（同 <C-w>H / <C-w>L）",
+      "  + / =  -  0       放大 / 缩小 / 恢复自动缩放",
       "  ?                 显示 / 关闭本帮助",
       "  q                 关闭浏览器并清理分屏窗口",
     }
@@ -273,6 +338,12 @@ function M.attach(s, send, navigate, close)
   }
   for key, delta in pairs(motions) do
     map(key, "scroll " .. key, function()
+      if s.cursor_mode and (key == "h" or key == "j" or key == "k" or key == "l") then
+        local dx = (key == "l" and 28) or (key == "h" and -28) or 0
+        local dy = (key == "j" and 28) or (key == "k" and -28) or 0
+        move_cursor(dx, dy)
+        return
+      end
       local n = vim.v.count1
       send("scroll", { x = n * delta[1], y = n * delta[2], pages = n * (delta[3] or 0), edge = delta[4] })
     end)
@@ -289,7 +360,19 @@ function M.attach(s, send, navigate, close)
   for key, action in pairs({ n = "next", N = "previous" }) do
     map(key, action .. " match", function() if s.search then send(action) end end)
   end
-  map("<Esc>", "clear find", function()
+  map("<Esc>", "clear find or exit cursor/visual", function()
+    if s.cursor_mode == "visual" then
+      s.cursor_mode = "cursor"
+      send("cursor", { op = "select_clear" })
+      bar()
+      return
+    end
+    if s.cursor_mode == "cursor" then
+      s.cursor_mode = nil
+      send("cursor", { op = "hide" })
+      bar()
+      return
+    end
     s.search = nil
     send("clear")
     bar()

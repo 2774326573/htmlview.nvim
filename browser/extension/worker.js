@@ -2,7 +2,7 @@
 importScripts('controls.js');
 
 const sessions = new Map();
-const actions = new Set(['hints','prefix','pick','cancel','input','scroll','media','find','next','previous','clear','back','forward']);
+const actions = new Set(['hints','prefix','pick','cancel','input','scroll','cursor','media','find','next','previous','clear','back','forward']);
 
 function safeUrl(text) {
   try {
