@@ -1,176 +1,184 @@
 # htmlview.nvim
 
-A lightweight, **Vimium-style Markdown web browser & HTML reader** inside Neovim.
+[English](README.md) | [简体中文](README_zh.md)
 
-Works out of the box with `render-markdown.nvim`.
+A lightweight, **Vimium-style web browser & HTML reader** inside Neovim — featuring both an **embedded WebView2 graphical browser on Windows/WezTerm** (with persistent login, virtual cursor, visual yank, and auto-zoom) and a **Markdown preview browser** (works out of the box with `render-markdown.nvim`).
 
 ![Neovim with Lua code on the left and the HTMLView WebView2 demo with yellow letter hints on the right](doc/images/htmlview-neovim-split.png)
 
-*In WezTerm on Windows, run `:Browser` to open the demo and press `f` to show hints for links, buttons and inputs.*
+*In WezTerm on Windows, run `:Browser` to open the embedded WebView2 split and press `f` to show letter hints for links, buttons, and inputs.*
 
 ## Features
 
-- **Vimium-style browsing**:
-  - `f` / `F`: Link Hints with inline letter labels (current page / new split)
-  - `H` / `L`: History back / forward (with `<BS>` / `]h` aliases)
-  - `o` / `O`: Omnibox — accepts URLs, bare domains (`neovim.io`), local HTML paths, or search queries
-  - `d` / `u`: Half-page scroll down / up
-  - `yy`: Yank current page URL to clipboard
-  - `b` / `m`: Persistent bookmarks page & toggle bookmark (`stdpath("data")/htmlview/bookmarks.json`)
-  - `<Tab>` / `<S-Tab>`: Jump between links, `<CR>` open link/image
-  - Top address bar (`winbar`) showing `[← →]`, bookmark star `★`, URL, history position, and `[raw]` state
-- **Search results as a browser page (`:WebSearch`)**: Google -> Bing automatic fallback; results render as a navigable Markdown page in your history stack so you can `f` into a result and `H` back to pick another.
-- **Clean HTML -> Markdown extraction**: Uses [`trafilatura`](https://github.com/adbar/trafilatura) when installed, falling back to `beautifulsoup4` and Python's standard library `html.parser`. HTTP client prefers `curl` -> `urllib3` -> `urllib.request`.
-- **Image viewing (`:ImgView` / `gi`)**: Open local or remote images in your system image viewer.
-- **Offline safe**: Respects `NVIM_OFFLINE=1` or custom `offline` callback.
+- **Embedded WebView2 Browser (Windows + WezTerm)**:
+  - **Persistent login & cookies** stored in `%LOCALAPPDATA%\htmlview.nvim\webview-profile` (Google, YouTube, Bilibili, etc. stay signed in across sessions)
+  - **Virtual cursor (`c` / arrow keys)** with smooth CDP `mouseMoved` hover events so video player controls (e.g. Bilibili / YouTube) and dropdown menus open naturally
+  - **Visual selection & yank (`v`)**: extend browser text selection with `hjkl` / arrow keys and copy to the system clipboard with `<CR>` or `y`
+  - **Narrow-split auto-zoom** (`0.7`–`1.0` when logical width < 1100 px) plus manual `+` / `=` / `-` / `0` zoom controls
+  - **Non-conflicting window move (`<` / `>`)** and toggle (`toggle()`)
+  - **Scroll target picker (`gz` / `gZ`)** for app-style pages with inner scrolling panels
+  - **Persistent browsing history (`gH` / `:BrowserHistory`)** and warm reopen
+  - **Automatic float hiding** so Neovim floating windows (pickers, `which-key`, help) are never covered by WebView2
+- **Vimium-style Markdown preview (`:HtmlToMd` / `:WebSearch`)**:
+  - 100% native Neovim buffer operations (real cursor, visual modes, text objects, search, plugins)
+  - Link hints (`f` / `F`), history (`H` / `L`), omnibox (`o` / `O`), bookmarks (`b` / `m`), image viewing (`:ImgView` / `gi`)
+  - Clean HTML → Markdown extraction via `trafilatura` → `beautifulsoup4` → Python stdlib `html.parser`
+- **Optional Docked Chrome mode (`:Chrome`)**:
+  - Align a dedicated Chrome `--app=` window with the Neovim split to reuse existing Chrome profiles and bookmarks (`gb` / `:ChromeBookmarks`)
+  - Optional Native Messaging extension (`browser/extension`) for `CHROME+` page controls (`f`, `/`, `gp`, `gm`, etc.)
+- **Search engine switching (`:SearchEngine`)**:
+  - Supports `auto`, `bing`, `google`, `ddg`, and `wiki` (`:SearchEngine!` opens a picker)
+- **Offline safe**:
+  - Respects `NVIM_OFFLINE=1` or a custom `offline` callback
 
 ## Requirements
 
-- Neovim 0.10+
-- Python 3.8+
-- Optional (recommended):
-  ```bash
-  pip install trafilatura beautifulsoup4
-  ```
+- Neovim 0.10+ (0.13 recommended for the graphical browser)
+- Python 3.8+ (optional for better extraction: `pip install trafilatura beautifulsoup4`)
+- **For the embedded WebView2 browser (Windows only)**:
+  - Local WezTerm GUI session
+  - Microsoft Edge WebView2 Runtime
+  - .NET 10 SDK (only needed if rebuilding `browser/`; prebuilt binaries are included in `browser/bin/Release/net10.0-windows/`)
 
-## Installation (lazy.nvim)
+## Installation (`lazy.nvim`)
 
 ```lua
 {
   "2774326573/htmlview.nvim",
-  cmd = { "Browser", "Chrome", "ChromeSetup", "ChromeProfile", "ChromeBookmarks", "HtmlToMd", "WebSearch", "ImgView" },
+  branch = "main",
+  cmd = {
+    "Browser", "BrowserHistory",
+    "Chrome", "ChromeSetup", "ChromeProfile", "ChromeBookmarks",
+    "SearchEngine", "HtmlToMd", "WebSearch",
+    "ImgView", "HtmlCookieSet", "HtmlCookieList", "HtmlCookieClear",
+  },
   keys = {
-    { "<leader>mh", function() require("htmlview").open() end, desc = "HTML -> Markdown (buffer)" },
-    { "<leader>mH", function() require("htmlview").omnibox() end, desc = "Browse URL / File / Search" },
+    { "<leader>mo", function() require("htmlview.browser").open() end, desc = "Open browser (home / resume)" },
+    { "<leader>mt", function() require("htmlview.browser").toggle() end, desc = "Toggle browser split" },
+    { "<leader>mr", function() require("htmlview.history").pick(function(url) require("htmlview.browser").open(url) end) end, desc = "Browsing history" },
+    { "<leader>mH", function() require("htmlview").omnibox() end, desc = "Omnibox (URL / file / search)" },
     { "<leader>mi", function() require("htmlview").open_image() end, desc = "View image under cursor" },
-    { "<leader>ms", function() require("htmlview").search() end, mode = { "n", "v" }, desc = "Web Search (Google -> Bing)" },
+    { "<leader>ms", function() require("htmlview").search() end, mode = { "n", "v" }, desc = "Web search" },
+    { "<leader>me", "<cmd>SearchEngine!<cr>", desc = "Pick default search engine" },
   },
   opts = {
+    offline = false,
+    chrome = {
+      -- Leave empty to keep all sites inside the embedded WebView2 browser.
+      domains = {},
+    },
+    browser = {
+      default = true,
+      split = "right",
+      home = "https://www.google.com",
+    },
+    search = {
+      engine = "auto", -- "auto" | "bing" | "google" | "ddg" | "wiki"
+      limit = 10,
+    },
     keymaps = false, -- managed by lazy.nvim `keys` above
   },
 }
 ```
 
-## Graphical browser prototype for Windows
+## Embedded WebView2 Browser (Windows / WezTerm)
 
-Run `dotnet build browser -c Release` from the plugin directory with the .NET 10 SDK.
-Use a local Windows WezTerm session with WebView2 Runtime and Neovim 0.13.
-The original Markdown commands do not require this build.
+To rebuild from source:
 
-- `:Browser` opens a self-contained demo in a right split.
-- `:Browser https://neovim.io`, `:Browser http://localhost:3000` and
-  `:Browser ./index.html` reuse that split.
-The browser split starts in Neovim Normal mode. The window bar shows the current
-address, focus and find results. Mappings apply only in this buffer.
+```powershell
+dotnet build browser -c Release
+```
+
+Usage:
+- `:Browser` opens the home page (or resumes the warm session) in a split.
+- `:Browser https://neovim.io`, `:Browser http://localhost:3000`, `:Browser ./index.html` reuse that split.
+- `:BrowserHistory` opens the persistent history picker.
+- `:Browser!` forces WebView2 even if the domain is listed in `chrome.domains`.
+
+### Keymaps (Normal mode inside the browser split)
 
 | Keys | Action |
 | --- | --- |
-| `o`, `O` | Enter a URL or local path, or edit the current address with Neovim input |
-| `h j k l`, `gg`, `G` | Scroll with an optional count, or go to the top or bottom |
-| `Ctrl-d/u`, `Ctrl-f/b` | Scroll half a page or a full page |
-| `gz`, `gZ` | Pick a scroll container (global/local) or reset to global scrolling |
+| `o`, `O` | Open a new URL/file or edit the current URL |
+| `h j k l`, `gg`, `G` | Scroll with optional count, or jump to top / bottom |
+| `Ctrl-d/u`, `Ctrl-f/b` | Scroll half a page / full page |
+| `gz`, `gZ` | Pick a scroll container (global / local) or reset to global scrolling |
 | `c` | Toggle cursor mode (`CURSOR`) so `hjkl` moves the virtual cursor without arrow keys |
-| `↑ ↓ ← →`, `<CR>` | Move the virtual cursor (supports counts, dispatches smooth hover `mouseMoved`), click or focus input |
-| `v`, `y` / `<CR>` | Enter visual selection mode (`VISUAL`, blue cursor) to extend page selection and copy to clipboard |
-| `f` | Type the letters shown on a link, button or input. Esc cancels |
-| `K` | Open the page context menu at the pointer, falling back to the viewport center |
-| `/`, `n`, `N` | Find in the page, next match, previous match. Esc clears the highlights |
+| `↑ ↓ ← →`, `<CR>` | Move virtual cursor (with counts & smooth CDP `mouseMoved` hover), click or focus input |
+| `v`, `<CR>` / `y` | Toggle visual selection mode (`VISUAL`, blue cursor), extend with `hjkl`/arrows, copy to clipboard |
+| `f` | Letter hints for links, buttons, and inputs (`Esc` cancels) |
+| `K` | Open page context menu in a Neovim float (`hjkl`/`<CR>`/`Esc`) |
+| `/`, `n`, `N`, `Esc` | Find in page / next / previous / clear highlights |
 | `H`, `L`, `r`, `gh`, `gH` | Back, forward, reload, home, browsing history (`:BrowserHistory`) |
-| `<`, `>` | Move the browser split left or right (same as `<C-w>H` / `<C-w>L`) |
+| `<`, `>` | Move browser split left / right (same as `<C-w>H` / `<C-w>L`) |
 | `+` / `=`, `-`, `0` | Zoom in, zoom out, or reset to narrow-split auto-zoom |
-| `yy` | Copy the current URL to a register |
-| `gi`, `i` | Focus the first visible input or hand keyboard control to the page |
-| `Esc`, `Ctrl-[` | Return from the page to Neovim (or exit `VISUAL`/`CURSOR` mode first). Ctrl-L edits the URL from the page |
-| `gp`, `gm` | Play or pause media, toggle the media element's mute state |
-| `[v`, `]v` | Seek backward or forward by five seconds per count |
-| `q` | Close the browser split |
+| `gs` | Toggle search engine (`bing` ↔ `google`) |
+| `gb`, `gx` | Open Chrome bookmarks / open current page in docked Chrome |
+| `yy` | Yank current URL to register / clipboard |
+| `gi`, `i` | Focus first visible input / hand keyboard control to the page |
+| `Esc×2`, `Ctrl-[` | Return from page input to Neovim (or exit `VISUAL` / `CURSOR` mode first); `Ctrl-L` edits URL |
+| `gp`, `gm`, `[v`, `]v` | Play/pause media, toggle mute, seek −5 s / +5 s per count |
+| `?`, `q` | Show help popup / close browser split |
 
-Hints and media controls target the top-level document. For embedded players
-or custom web controls, use `i` or click the page. If a site replaces the
-context menu, `K` invokes the site's own right-click behavior.
+> **Tip**: Because `yy` is mapped to yank the current URL, pressing `y` in `VISUAL` mode waits for `timeoutlen`; use **`<CR>`** to copy instantaneously.
 
-On Windows with WezTerm, local 1280×720 test clips at 30 fps played all
-150 frames with no drops in MP4 (H.264/AAC) and WebM (VP9, silent). The
-MP4 produced a nonzero Windows audio session peak. Streaming services,
-DRM and hardware output were not tested.
+### Notes
 
-A WebView2 child window covers the scratch buffer. WezTerm reports cell sizes,
-and the host uses the terminal title to track the active tab. The defaults
-assume bottom tabs and left/top padding of 10/8 pixels. Adjust these with
-`opts.browser = { left = 10, top = 8 }`. Custom window titles, terminal
-multiplexers and floating windows may interfere. Only one view per editor
-is supported. Navigation persists login state and cookies in
-`%LOCALAPPDATA%\htmlview.nvim\WebView2Profile` with downloads and permission
-requests disabled. Narrow splits (logical width under 1100 px) auto-zoom down
-to `0.7`–`1.0` to avoid horizontal scrollbars; use `+`/`=`/`-`/`0` to override
-or reset. Offline mode blocks starting the browser.
+- Login state and cookies persist in `%LOCALAPPDATA%\htmlview.nvim\webview-profile`. Downloads and permission requests are disabled.
+- Narrow splits (logical width `< 1100 px`) automatically scale `ZoomFactor` into `[0.7, 1.0]` to prevent horizontal scrollbars. Override manually with `+` / `=` / `-`, or press `0` to restore auto-zoom.
+- Only one embedded view per editor is supported. WezTerm padding defaults to `left = 10, top = 8` pixels; adjust via `opts.browser = { left = 10, top = 8 }`.
+- Floating windows overlapping the browser temporarily hide WebView2 so Neovim UI stays visible.
 
-For the interactive integration test, run `:luafile tests/browser_windows.lua`
-in a fresh WezTerm Neovim session at the plugin root. Keep the tab active.
+## Markdown Preview Mode
 
-## Docked Chrome on Windows
+For pure, 100% native Neovim editing and text selection:
 
-Use `:Chrome https://www.youtube.com/` to open a dedicated Chrome app window
-aligned with the right Neovim split. This uses the installed Chrome browser
-and the chosen local profile, so the site's existing login can be used.
-It does not copy Chrome credentials or import a profile into WebView2.
-Closing the split closes only that dedicated window. Save edits in it before
-switching pages with `o`. Chrome may store browsing history for this profile.
+- `:HtmlToMd [path|url]` converts the current buffer, local HTML file, or URL into a read-only Markdown buffer (`:HtmlToMd!` keeps full `<body>`).
+- `:WebSearch [query]` renders search results as a navigable Markdown page.
+- Inside preview buffers: `f`/`F` link hints, `H`/`L` history, `o`/`O` omnibox, `b`/`m` bookmarks, `d`/`u` scroll, `yy` yank URL, `<Tab>`/`<S-Tab>` jump links, `<CR>` open, `gi` view image, `gx` external browser, `R` toggle raw mode, `q`/`x` close.
+
+## Docked Chrome on Windows (Optional)
+
+Use `:Chrome https://example.org` to align a dedicated Chrome `--app=` window with the Neovim split using your existing Chrome profile.
 
 | Command | Behavior |
 | --- | --- |
-| `:ChromeProfile` | Choose a profile for this Neovim session, or follow Chrome's most recent profile |
-| `:ChromeBookmarks` / `gb` | Search HTTP(S) bookmarks from all local profiles. The first group is the current profile |
-| `:ChromeBookmarks!` | Open the selected bookmark in docked Chrome with the bookmark owner's profile |
+| `:ChromeProfile` | Choose a Chrome profile for this Neovim session |
+| `:ChromeBookmarks` / `gb` | Pick HTTP(S) bookmarks across local Chrome profiles (`!` opens in docked Chrome) |
 | `:Chrome! https://example.org` | Open in a regular external Chrome tab |
-| `:Browser! https://example.org` | Force the private WebView2 split |
+| `:Browser! https://example.org` | Force embedded WebView2 even for domains in `chrome.domains` |
 | `gx` in WebView2 | Open the current page in docked Chrome |
 
-Bookmarks are read from `Bookmarks` and `AccountBookmarks` whenever the
-picker opens. Chrome manages its own cloud sync. HTMLView never writes back.
-To route specific domains and their subdomains to Chrome for addresses
-entered in Neovim, set the following in the plugin options.
+To enable `CHROME+` page controls via the Chrome extension:
 
-```lua
-chrome = {
-  domains = { "google.com", "google.com.hk", "google.cn", "youtube.com", "youtu.be" },
-},
+1. From the plugin directory, run:
+   ```powershell
+   dotnet build browser -c Release
+   powershell -ExecutionPolicy Bypass -File .\browser\install-host.ps1
+   ```
+2. Run `:ChromeSetup!` in Neovim to copy the `browser\extension` path.
+3. In Chrome (`chrome://extensions`), enable **Developer mode**, click **Load unpacked**, and select `browser\extension`.
+4. Reopen `:Chrome https://example.org`. The winbar displays `CHROME+` when connected.
+
+To uninstall the native host:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\browser\install-host.ps1 -Uninstall
 ```
 
-In Chrome mode use `j/k`, counts, `Ctrl-d/u`, `gg/G`, `K`, `o`, `gb` and `q`.
-Press `i` or click to use Chrome directly. Press `Ctrl+[` to return to
-Neovim while this Chrome app has focus. If the key is already reserved,
-click the Neovim winbar. Without the extension, use Chrome's Ctrl+F.
-In this basic mode `yy` and `O` use the URL opened from Neovim.
+## Commands Reference
 
-### Enable Chrome page controls
-
-1. From the plugin directory, run `dotnet build browser -c Release` and
-   `./browser/install-host.ps1` in PowerShell. This registers the helper
-   for the current Windows user. Repeat after moving the plugin.
-2. Run `:ChromeSetup!` in Neovim to copy the extension folder path.
-   Use `:ChromeSetup` to display it without touching the clipboard.
-3. In the Chrome profile selected with `:ChromeProfile`, open
-   `chrome://extensions`, enable Developer mode, choose **Load unpacked**
-   and select `browser/extension`. Reload the extension after updates.
-4. Reopen `:Chrome https://example.org/`. The window bar shows `CHROME+`
-   when the extension is connected to an HTTP(S) page.
-
-The extension requests tab metadata, HTTP(S) site access, script injection
-and Native Messaging. It pairs the launcher's random ID with a local pipe.
-Only the paired tab receives page commands and reports its current URL.
-You can limit site access in Chrome. Protected pages, cross-origin frames
-and some custom media players require direct interaction.
-
-With `CHROME+`, use `f` to follow letter hints, `gi` to focus an input,
-`/` for literal text search (up to 2,000 matches), `n/N` to cycle matches
-and Esc to clear. Use `gp`, `gm`, `[v` and `]v` for media. `yy` and `O`
-follow the current URL as the page changes. For a local integration test,
-run `:luafile tests/chrome_extension_windows.lua` in a fresh WezTerm
-Neovim session from the plugin directory.
-
-To remove the integration, remove the extension from the Chrome profile
-and run `./browser/install-host.ps1 -Uninstall` from the plugin directory.
+- `:Browser [url|file]` / `:Browser!` — Open embedded WebView2 browser
+- `:BrowserHistory` — Pick from persistent browsing history
+- `:Chrome [url]` / `:Chrome!` — Open docked or external Chrome
+- `:ChromeSetup[!]` — Show (or copy) extension folder path
+- `:ChromeProfile` — Select Chrome profile
+- `:ChromeBookmarks[!]` — Browse Chrome bookmarks
+- `:SearchEngine[!] [auto|bing|google|ddg|wiki]` — Toggle, set, or pick default search engine
+- `:HtmlToMd[!] [path|url]` — Convert HTML to Markdown preview
+- `:WebSearch [query]` — Search the web
+- `:ImgView [path|url]` — Open image with system viewer
+- `:HtmlCookieSet` / `:HtmlCookieList` / `:HtmlCookieClear` — Manage local cookies for Markdown fetches
 
 ## Health Check & Tests
 

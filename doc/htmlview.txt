@@ -36,6 +36,11 @@ for local HTML files, remote web pages, and web search results.
     o/O     Open or edit the URL in Neovim. yy copies the URL.
     hjkl    Scroll with a count. gg/G jump to the top or bottom.
     gz/gZ   Visually pick a global or local scroll container / reset to global.
+    c       Toggle cursor mode (hjkl moves virtual cursor without arrow keys).
+    v       Toggle visual selection mode (hjkl/arrows extend; <CR>/y copies).
+    < / >   Move browser split left / right (same as <C-w>H / <C-w>L).
+    + = - 0 Zoom in / out / reset to narrow-split auto-zoom (0.7-1.0).
+    Arrows  Move virtual cursor with smooth hover mouseMoved; <CR> clicks.
     CTRL-D/U  Scroll half a page. CTRL-F/B scroll a full page.
     f       Follow the displayed hints (supports pointer cards and controls).
     K       Open the right-click menu.
