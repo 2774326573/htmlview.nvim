@@ -66,6 +66,7 @@ sealed class BrowserPanel : Panel
     bool ready, webFocused;
     double? manualZoom;
     double currentZoom = 1.0;
+    double? lastCursorX, lastCursorY;
     long lastEscTick;
     ChromeCast? projection;
     (CoreWebView2ContextMenuRequestedEventArgs Args, CoreWebView2Deferral Deferral)? pendingMenu;
@@ -260,6 +261,26 @@ sealed class BrowserPanel : Panel
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object) return;
         if (root.TryGetProperty("editing", out var edit) && edit.ValueKind == JsonValueKind.True) web.Focus();
+        if (cmd.Action == "cursor"
+            && root.TryGetProperty("cursorX", out var cxProp) && cxProp.TryGetDouble(out var cx)
+            && root.TryGetProperty("cursorY", out var cyProp) && cyProp.TryGetDouble(out var cy))
+        {
+            double sx = lastCursorX ?? cx;
+            double sy = lastCursorY ?? cy;
+            double dist = Math.Sqrt((cx - sx) * (cx - sx) + (cy - sy) * (cy - sy));
+            int steps = Math.Clamp((int)Math.Ceiling(dist / 8.0), 1, 8);
+            for (int i = 1; i <= steps; i++)
+            {
+                double t = (double)i / steps;
+                double ix = sx + (cx - sx) * t;
+                double iy = sy + (cy - sy) * t;
+                var moveEvt = new { type = "mouseMoved", x = ix, y = iy, button = "none", buttons = 0 };
+                await web.CoreWebView2.CallDevToolsProtocolMethodAsync(
+                    "Input.dispatchMouseEvent", JsonSerializer.Serialize(moveEvt));
+            }
+            lastCursorX = cx;
+            lastCursorY = cy;
+        }
         // Whitelist fields so a web page cannot emit UI commands through the host protocol.
         var data = new Dictionary<string, object?> { ["response"] = cmd.Request };
         foreach (var key in new[] { "scrollX", "scrollY", "hints", "mediaTime", "copied" })
