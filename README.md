@@ -68,13 +68,19 @@ address, focus and find results. Mappings apply only in this buffer.
 | `o`, `O` | Enter a URL or local path, or edit the current address with Neovim input |
 | `h j k l`, `gg`, `G` | Scroll with an optional count, or go to the top or bottom |
 | `Ctrl-d/u`, `Ctrl-f/b` | Scroll half a page or a full page |
+| `gz`, `gZ` | Pick a scroll container (global/local) or reset to global scrolling |
+| `c` | Toggle cursor mode (`CURSOR`) so `hjkl` moves the virtual cursor without arrow keys |
+| `↑ ↓ ← →`, `<CR>` | Move the virtual cursor (supports counts, dispatches smooth hover `mouseMoved`), click or focus input |
+| `v`, `y` / `<CR>` | Enter visual selection mode (`VISUAL`, blue cursor) to extend page selection and copy to clipboard |
 | `f` | Type the letters shown on a link, button or input. Esc cancels |
 | `K` | Open the page context menu at the pointer, falling back to the viewport center |
 | `/`, `n`, `N` | Find in the page, next match, previous match. Esc clears the highlights |
-| `H`, `L`, `r`, `gh` | Back, forward, reload, local demo |
+| `H`, `L`, `r`, `gh`, `gH` | Back, forward, reload, home, browsing history (`:BrowserHistory`) |
+| `<`, `>` | Move the browser split left or right (same as `<C-w>H` / `<C-w>L`) |
+| `+` / `=`, `-`, `0` | Zoom in, zoom out, or reset to narrow-split auto-zoom |
 | `yy` | Copy the current URL to a register |
 | `gi`, `i` | Focus the first visible input or hand keyboard control to the page |
-| `Esc`, `Ctrl-[` | Return from the page to Neovim. Ctrl-L edits the URL from the page |
+| `Esc`, `Ctrl-[` | Return from the page to Neovim (or exit `VISUAL`/`CURSOR` mode first). Ctrl-L edits the URL from the page |
 | `gp`, `gm` | Play or pause media, toggle the media element's mute state |
 | `[v`, `]v` | Seek backward or forward by five seconds per count |
 | `q` | Close the browser split |
@@ -93,8 +99,11 @@ and the host uses the terminal title to track the active tab. The defaults
 assume bottom tabs and left/top padding of 10/8 pixels. Adjust these with
 `opts.browser = { left = 10, top = 8 }`. Custom window titles, terminal
 multiplexers and floating windows may interfere. Only one view per editor
-is supported. Navigation runs in a temporary private profile with downloads
-and permission requests disabled. Offline mode blocks starting the browser.
+is supported. Navigation persists login state and cookies in
+`%LOCALAPPDATA%\htmlview.nvim\WebView2Profile` with downloads and permission
+requests disabled. Narrow splits (logical width under 1100 px) auto-zoom down
+to `0.7`–`1.0` to avoid horizontal scrollbars; use `+`/`=`/`-`/`0` to override
+or reset. Offline mode blocks starting the browser.
 
 For the interactive integration test, run `:luafile tests/browser_windows.lua`
 in a fresh WezTerm Neovim session at the plugin root. Keep the tab active.
