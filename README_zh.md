@@ -116,6 +116,9 @@ dotnet build browser -c Release
 | `gb`, `gx` | 打开 Chrome 书签 / 在停靠 Chrome 中打开当前页 |
 | `yy` | 复制当前网址 |
 | `gi`, `i` | 聚焦第一个可见输入框 / 把键盘控制权交给网页 |
+| `gt` / `gT` | 使用本机 qtranslate 的 CTranslate2 引擎进行英中双语阅读 / 恢复原文。选中文字后可右键翻译。每次最多处理 500 段，空闲 60 秒或总计 10 分钟后停止检查新增内容 |
+| `gd` | 查看本次会话最近 100 个下载，Enter 打开所在目录，y 复制路径，q 或 Esc 关闭 |
+| `gD` | 打开系统下载目录。下载时可另选位置 |
 | `Esc×2`, `Ctrl-[` | 从网页输入退回 Neovim（或在 `VISUAL`/`CURSOR` 模式下逐级退出）；`Ctrl-L` 编辑地址栏 |
 | `gp`, `gm`, `[v`, `]v` | 播放/暂停媒体、静音切换、后退/快进 5 秒（支持数字前缀） |
 | `?`, `q` | 显示帮助浮窗 / 关闭浏览器分屏 |
@@ -124,7 +127,7 @@ dotnet build browser -c Release
 
 ### 说明与限制
 
-- 登录态与 Cookie 持久保存于 `%LOCALAPPDATA%\htmlview.nvim\webview-profile`，已禁用下载和权限弹窗。
+- 登录态与 Cookie 持久保存于 `%LOCALAPPDATA%\htmlview.nvim\webview-profile`，下载前弹出保存对话框，权限请求仍默认拒绝。
 - 分屏逻辑宽度 `< 1100px` 时会自动将 `ZoomFactor` 缩放到 `0.7`–`1.0`；可用 `+`/`=`/`-` 手动调整，按 `0` 恢复自动缩放。
 - 每个 Neovim 实例仅支持一个内嵌浏览器分屏。WezTerm 默认边距为 `left = 10, top = 8` 像素，可通过 `opts.browser = { left = 10, top = 8 }` 调整。
 - 当 Neovim 浮窗与浏览器区域重叠时，WebView2 会自动隐藏避免遮挡界面。

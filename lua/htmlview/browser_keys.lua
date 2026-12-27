@@ -187,6 +187,10 @@ function M.attach(s, send, navigate, close)
     map(key, action, function() send(action) end)
   end
   map("K", "context menu", function() send("context") end)
+  map("gt", "网页双语翻译", function() require("htmlview.bilingual").begin(s, send, false) end)
+  map("gT", "恢复原文", function() require("htmlview.bilingual").begin(s, send, true) end)
+  map("gd", "下载列表", function() require("htmlview.downloads").open() end)
+  map("gD", "打开下载目录", function() send("downloads") end)
   map("gp", "play/pause", function() send("media", "toggle") end)
   map("gm", "toggle media mute", function() send("media", "mute") end)
   map("[v", "seek back", function() send("media", -5 * vim.v.count1) end)
@@ -290,6 +294,8 @@ function M.attach(s, send, navigate, close)
       "  < / >             将浏览器移到左侧 / 右侧（同 <C-w>H / <C-w>L）",
       "  + / =  -  0       放大 / 缩小 / 恢复自动缩放",
       "  ?                 显示 / 关闭本帮助",
+      "  gt / gT           离线双语翻译 / 恢复原文（右键翻译选区）",
+      "  gd / gD           下载列表 / 打开系统下载目录",
       "  q                 关闭浏览器并清理分屏窗口",
     }
     local buf = api.nvim_create_buf(false, true)

@@ -2,6 +2,7 @@
 local M = {}
 local api = vim.api
 local config = require("htmlview.config")
+local bilingual = require("htmlview.bilingual")
 local session
 local warm
 local leave_autocmd_added = false
@@ -24,6 +25,8 @@ end
 
 local function close(s, hard)
   if s ~= session then return end
+  if s.cancel_save then s.cancel_save() end
+  bilingual.cancel(s)
   session = nil
   if s.watch_timer then
     pcall(s.watch_timer.stop, s.watch_timer)
@@ -137,7 +140,27 @@ local function start(s)
       for _, line in ipairs(data) do
         local ok, event = pcall(vim.json.decode, line)
         local cur_s = session
+        if ok and event.transfer then
+          require("htmlview.downloads").update(event.transfer, cur_s ~= nil)
+          event.transfer = nil
+        end
+        if ok and event.showDownloads and cur_s then
+          vim.schedule(function() require("htmlview.downloads").open() end)
+        end
         if ok and cur_s then
+          if event.saveId then
+            vim.schedule(function()
+              local function reply(path)
+                send(cur_s, "saveReply", nil, nil, { id = event.saveId, path = path })
+              end
+              if not active(cur_s) then return reply() end
+              require("htmlview.save").open(cur_s, event.savePath, reply)
+            end)
+          end
+          bilingual.event(cur_s, event, function(action, value)
+            send(cur_s, action, nil, nil, value)
+          end)
+          event.paragraph, event.translateSelection = nil, nil
           if event.titleLost then set_title(cur_s) end
           if event.warning or event.error then warn(event.warning or event.error) end
           if event.close or event.error then close(cur_s, true); return end
@@ -195,7 +218,7 @@ local function url_encode(text)
 end
 
 function M.exe_path()
-  return require("htmlview")._plugin_root() .. "/browser/bin/Release/net10.0-windows/HtmlView.Browser.exe"
+  return require("htmlview")._plugin_root() .. "/browser/bin/Release/nvim-ui/HtmlView.Browser.exe"
 end
 
 function M.available()
@@ -244,7 +267,7 @@ function M.open(url, force_embedded, profile)
     return warn("The graphical prototype requires local WezTerm on Windows. Use :HtmlToMd for text.")
   end
   local exe = M.exe_path()
-  if vim.fn.executable(exe) == 0 then return warn("Build the helper with dotnet build browser -c Release") end
+  if vim.fn.executable(exe) == 0 then return warn("Build the helper with dotnet build browser -c Release -o browser/bin/Release/nvim-ui") end
   local raw_url = vim.trim(url or "")
   url = raw_url
   if url == "" then

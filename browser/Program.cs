@@ -41,7 +41,7 @@ static class Program
     }
 }
 
-sealed class BrowserPanel : Panel
+sealed partial class BrowserPanel : Panel
 {
     [DllImport("user32.dll", SetLastError = true)] static extern nint SetParent(nint child, nint parent);
     [DllImport("user32.dll")] static extern nint GetParent(nint child);
@@ -111,7 +111,7 @@ sealed class BrowserPanel : Panel
             if (e.KeyCode == Keys.Escape)
             {
                 long now = Environment.TickCount64;
-                if (lastEscTick != 0 && now - lastEscTick <= 400)
+                if (lastEscTick != 0 && now - lastEscTick <= 800)
                 {
                     lastEscTick = 0;
                     e.Handled = true;
@@ -173,10 +173,16 @@ sealed class BrowserPanel : Panel
         {
             if (attached) AttachThreadInput(currentThread, targetThread, false);
         }
-        if (webFocused)
+        lastEscTick = 0;
+        SyncVisibility();
+        if (web.ContainsFocus && Visible)
         {
-            webFocused = false;
-            Program.Report(new { webFocused = false });
+            // A Chromium child may still own focus after SetFocus across threads.
+            web.Enabled = false;
+            try { SetFocus(parent); }
+            finally { web.Enabled = true; }
+            SyncVisibility();
+            if (web.ContainsFocus) Program.Report(new { warning = "网页仍有焦点，请点击 Neovim 状态栏" });
         }
     }
 
@@ -400,6 +406,9 @@ sealed class BrowserPanel : Panel
                 {
                     CompleteMenu(null);
                     var items = SerializeMenuItems(e.MenuItems);
+                    selectedText = e.ContextMenuTarget.HasSelection ? e.ContextMenuTarget.SelectionText : "";
+                    if (!string.IsNullOrWhiteSpace(selectedText))
+                        items.Insert(0, new { id = -21, label = "离线翻译选中文字", enabled = true });
                     if (items.Count == 0)
                     {
                         e.Handled = true;
@@ -419,13 +428,24 @@ sealed class BrowserPanel : Panel
                 core.IsDocumentPlayingAudioChanged += (_, _) => ReportAudio();
                 core.IsMutedChanged += (_, _) => ReportAudio();
                 ReportAudio();
-                core.Settings.IsWebMessageEnabled = false;
+                await InstallReturnKeys(core);
                 core.Settings.IsPasswordAutosaveEnabled = false;
                 core.Settings.IsGeneralAutofillEnabled = false;
                 core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-                core.DownloadStarting += (_, e) => e.Cancel = true;
+                core.DownloadStarting += Download;
+                core.IsDefaultDownloadDialogOpenChanged += (_, _) =>
+                {
+                    if (!core.IsDefaultDownloadDialogOpen) return;
+                    core.CloseDefaultDownloadDialog();
+                    BeginInvoke(() =>
+                    {
+                        ReturnToEditor();
+                        Program.Report(new { showDownloads = true });
+                    });
+                };
                 core.NavigationStarting += (_, e) => e.Cancel = e.Uri != "about:blank" && !Allowed(e.Uri);
                 core.NewWindowRequested += (_, e) => { e.Handled = true; if (Allowed(e.Uri)) Navigate(e.Uri); };
+                core.NavigationStarting += (_, _) => Program.Report(new { cancelTranslations = true });
                 core.SourceChanged += (_, _) => { if (projection == null) Program.Report(new { url = LocationText }); };
                 core.DocumentTitleChanged += (_, _) => Program.Report(new { title = core.DocumentTitle });
                 void ReportMatches() => Program.Report(new { matches = core.Find.MatchCount, match = core.Find.ActiveMatchIndex });
@@ -466,7 +486,18 @@ sealed class BrowserPanel : Panel
                     int? pickId = cmd.Value is { ValueKind: JsonValueKind.Number } v && v.TryGetInt32(out var parsedId)
                         ? parsedId
                         : null;
-                    CompleteMenu(pickId);
+                    CompleteMenu(pickId == -21 ? null : pickId);
+                    if (pickId == -21) Program.Report(new { translateSelection = selectedText });
+                    selectedText = "";
+                    break;
+                case "translations":
+                    await TranslatePage(cmd.Value!.Value);
+                    break;
+                case "saveReply":
+                    SaveReply(cmd.Value!.Value);
+                    break;
+                case "downloads":
+                    Process.Start(new ProcessStartInfo("explorer.exe", "shell:Downloads") { UseShellExecute = true });
                     break;
                 case "media": case "scroll": case "scrollTargets": case "pickScroll": case "resetScroll": case "cursor": case "input": case "hints": case "pick": case "prefix": case "cancel":
                     await PageCommand(cmd);

@@ -116,6 +116,9 @@ Usage:
 | `gb`, `gx` | Open Chrome bookmarks / open current page in docked Chrome |
 | `yy` | Yank current URL to register / clipboard |
 | `gi`, `i` | Focus first visible input / hand keyboard control to the page |
+| `gt` / `gT` | Translate English paragraphs locally via qtranslate and CTranslate2 / restore original. Right-click a selection to translate it. Scanning ends after 500 blocks, 60 seconds idle or 10 minutes total. |
+| `gd` | List the last 100 downloads in this session. Enter opens the folder, y copies the path, q or Esc closes the list. |
+| `gD` | Open system Downloads |
 | `Esc×2`, `Ctrl-[` | Return from page input to Neovim (or exit `VISUAL` / `CURSOR` mode first); `Ctrl-L` edits URL |
 | `gp`, `gm`, `[v`, `]v` | Play/pause media, toggle mute, seek −5 s / +5 s per count |
 | `?`, `q` | Show help popup / close browser split |
@@ -124,7 +127,7 @@ Usage:
 
 ### Notes
 
-- Login state and cookies persist in `%LOCALAPPDATA%\htmlview.nvim\webview-profile`. Downloads and permission requests are disabled.
+- Login state and cookies persist in `%LOCALAPPDATA%\htmlview.nvim\webview-profile`. Downloads prompt for a save location. Permission requests are denied.
 - Narrow splits (logical width `< 1100 px`) automatically scale `ZoomFactor` into `[0.7, 1.0]` to prevent horizontal scrollbars. Override manually with `+` / `=` / `-`, or press `0` to restore auto-zoom.
 - Only one embedded view per editor is supported. WezTerm padding defaults to `left = 10, top = 8` pixels; adjust via `opts.browser = { left = 10, top = 8 }`.
 - Floating windows overlapping the browser temporarily hide WebView2 so Neovim UI stays visible.
